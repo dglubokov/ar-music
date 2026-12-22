@@ -1,0 +1,23 @@
+What is in the vendor folder and where it comes from
+
+1. hands-code.js, hands-wasm.js
+   MediaPipe Tasks Vision 0.10.35 (npm: @mediapipe/tasks-vision), The MediaPipe Authors, Google.
+   License: Apache License 2.0, full text in LICENSE-Apache-2.0.txt
+   Contents: vision_wasm_internal.js, HandLandmarker from vision_bundle.mjs (bundled with esbuild) and vision_wasm_internal.wasm.
+   sha256 before packing:
+     vision_wasm_internal.js    e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c
+     vision_bundle.mjs          55d7ab624fbb70dcc5adc4ae6d7ea9cfcb569139d3dbfbf2b1deafcb966bc0fe
+     vision_wasm_internal.wasm  6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc
+
+   Why not the latest version. Starting with 1.0 the library sends usage metrics to Google
+   (odml.pa.googleapis.com, as its README states). Version 0.10.35 does not contain that code.
+
+2. hands-model.js
+   The hand_landmarker.task model (float16, version 1), Google. License: Apache License 2.0.
+     sha256  fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1
+
+3. jost.css
+   The Jost typeface, Copyright 2020 The Jost Project Authors, https://github.com/indestructible-type/Jost
+   License: SIL Open Font License 1.1, full text in LICENSE-OFL-1.1.txt
+
+The hands-*.js files are packed as gzip + base64 so that the page opens with a double-click, without a server or internet.

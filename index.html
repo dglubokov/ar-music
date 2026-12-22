@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR Music</title>
+<!-- The page is not allowed to use the network: camera video has nowhere to go. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file: blob: data: 'unsafe-inline' 'unsafe-eval'; connect-src blob: data:; form-action 'none'">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 30 16 16 30 2 16z' fill='%23F03A2E'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/jost.css">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+
+<main id="stage">
+  <video id="cam" playsinline muted></video>
+  <div id="shade"></div>
+  <canvas id="scene" aria-label="Stage. The shapes on it sound as loops."></canvas>
+
+  <nav id="shelf" aria-label="Instrument shelf"></nav>
+
+  <aside id="desk" aria-label="Control desk">
+    <button id="play" data-act="play" aria-label="Play"><i></i><span>play</span></button>
+    <div id="tempo" data-act="tempo" data-kind="drag" role="slider" tabindex="0" aria-label="Tempo, beats per minute" aria-valuemin="60" aria-valuemax="170" aria-valuenow="106"><div><i></i><b>106</b></div><span>tempo</span></div>
+    <button id="mood" data-act="mood"><b>Night</b><span>harmony</span></button>
+    <button id="rec" data-act="rec" aria-label="Record to a file"><i></i><span>record</span></button>
+    <button id="clear" data-act="clear" data-kind="hold"><b>Remove all</b><span>hold</span></button>
+  </aside>
+
+  <section id="empty" hidden>
+    <p><span>The stage is empty. Pull a shape from the shelf on the left.</span></p>
+    <div><button data-act="example">Load a ready example</button><button id="restore" data-act="restore" hidden>Restore the last scene</button></div>
+  </section>
+
+  <section id="fold" aria-label="Unfolded view">
+    <h2 id="fold-name">Bass</h2>
+    <div id="shapes">
+      <button data-act="shape:sine" aria-label="Sine"><canvas></canvas></button>
+      <button data-act="shape:triangle" aria-label="Triangle"><canvas></canvas></button>
+      <button data-act="shape:saw" aria-label="Saw"><canvas></canvas></button>
+      <button data-act="shape:square" aria-label="Square"><canvas></canvas></button>
+      <button data-act="shape:smooth">Smooth</button>
+      <button data-act="shape:reset">Reset</button>
+    </div>
+    <button id="fold-close" data-act="fold">Fold</button>
+  </section>
+
+  <section id="hint" hidden aria-live="polite">
+    <canvas></canvas>
+    <p></p>
+    <div><output></output><button data-act="hint-next">Next</button></div>
+  </section>
+
+  <div id="corner">
+    <button data-act="help">Hints</button>
+    <button data-act="veil">Hide video</button>
+    <button data-act="full">Full screen</button>
+  </div>
+  <div id="toast" hidden role="status"></div>
+  <pre id="debug"></pre>
+</main>
+
+<section id="intro">
+  <canvas id="poster" aria-hidden="true"></canvas>
+  <div id="intro-text">
+    <h1>AR Music</h1>
+    <p>Sculpt loops and sound itself with your hands in front of a webcam.</p>
+    <div>
+      <button id="go-cam" data-act="cam">Turn on the camera</button>
+      <button id="go-mouse" data-act="mouse">No camera, use the mouse</button>
+    </div>
+    <p id="intro-msg" role="status">Video is processed on this laptop and never sent anywhere.</p>
+  </div>
+</section>
+
+<script src="vendor/hands-code.js"></script>
+<script src="vendor/hands-wasm.js"></script>
+<script src="vendor/hands-model.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/poses.js"></script>
+<script src="src/hands.js"></script>
+<script src="src/stage.js"></script>
+<script src="src/unfold.js"></script>
+<script src="src/draw.js"></script>
+<script src="src/hints.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
