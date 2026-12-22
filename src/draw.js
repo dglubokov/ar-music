@@ -42,7 +42,7 @@
     c.fillStyle = 'rgba(255,255,255,0.75)'; for (let i = 0; i < o.S; i++) { const a = -Math.PI / 2 + i * TAU / o.S, q = i % 4 === 0 ? 3 : 1.7; c.beginPath(); c.arc(x + Math.cos(a) * R, y + Math.sin(a) * R, q, 0, TAU); c.fill(); }
     /* the shape itself */
     const verts = vertsOf(o), k = 1 + 0.09 * o.pulse; figure(c, x, y, R * k, o, verts); c.lineJoin = 'miter'; c.miterLimit = 6;
-    if (o.on) { c.fillStyle = col; c.fill(); if (verts.length > 2) { c.strokeStyle = col; c.lineWidth = R * 0.07; c.stroke(); } } else { c.fillStyle = 'rgba(0,0,0,0.35)'; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); }
+    if (o.on && o.ready()) { c.fillStyle = col; c.fill(); if (verts.length > 2) { c.strokeStyle = col; c.lineWidth = R * 0.07; c.stroke(); } } else { c.fillStyle = 'rgba(0,0,0,0.35)'; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); }
     if (hot === 'core') { figure(c, x, y, R * k * 1.0, o, verts); c.strokeStyle = o.kind === 'hat' && o.on ? '#000' : '#fff'; c.lineWidth = 3; c.stroke(); }
     /* corners on the circle and hit flashes */
     if (o.kind !== 'pad') for (const v of verts) {
@@ -56,16 +56,22 @@
     c.restore();
   }
 
+  /* waiting for a sound: the disc grows with the level of the microphone */
+  AR.recNote = function (c, o, x, y) {
+    const r = o.rec, k = AR.stage.R0; c.save(); c.fillStyle = r.state === 'take' ? '#F03A2E' : '#fff'; c.beginPath(); c.arc(x, y, k * (0.18 + 0.6 * r.level), 0, TAU); c.fill(); c.restore();
+    strip(c, r.state === 'take' ? 'recording' : r.state === 'wait' ? 'knock or say something' : r.state === 'hush' ? 'quiet, please' : 'allow the microphone', x, y - k - 26 * AR.stage.T, 18, '#fff', '#000');
+  };
+
   function drawHandle(c, o, hot, pull) {                        // a tab with the real wave of this shape
-    const h = AR.stage.handleAt(o), w = hot ? 78 : 66, q = hot ? 44 : 36, inv = hot || pull;
+    const h = AR.stage.handleAt(o), C = AR.stage.C, w = (hot ? 78 : 66) * C, q = (hot ? 44 : 36) * C, inv = hot || pull;
     c.save(); c.globalAlpha = o.leaving ? 0 : clamp(o.grow * 1.5 - 0.5, 0, 1); c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); const a = Math.atan2(h.y - o.y, h.x - o.x); c.moveTo(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r); c.lineTo(h.x, h.y); c.stroke();
     c.fillStyle = inv ? '#fff' : '#000'; c.fillRect(h.x - w / 2, h.y - q / 2, w, q); c.strokeStyle = inv ? '#000' : o.info.color; c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
-    for (let i = 0; i <= 64; i++) { const px = h.x - w / 2 + 7 + (w - 14) * i / 64, py = h.y - o.wave[(i * 8) % E.WAVE_N] * (q / 2 - 6); if (i) c.lineTo(px, py); else c.moveTo(px, py); } c.stroke(); c.restore();
+    for (let i = 0; i <= 64; i++) { const px = h.x - w / 2 + 7 + (w - 14) * i / 64, py = h.y - o.glance(i * 8) * (q / 2 - 6); if (i) c.lineTo(px, py); else c.moveTo(px, py); } c.stroke(); c.restore();
   }
 
   function drawString(c, o, p) {                                // the wave is being pulled out of the shape
     const h = AR.stage.handleAt(o), dx = p.x - h.x, dy = p.y - h.y, l = Math.hypot(dx, dy); if (l < 6) return; const nx = -dy / l, ny = dx / l, amp = clamp(l * 0.16, 6, 34);
-    c.save(); c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = '#000'; for (const pass of [0, 1]) { c.strokeStyle = pass ? o.info.color : 'rgba(0,0,0,0.7)'; c.lineWidth = pass ? 4 : 10; c.beginPath(); for (let i = 0; i <= 128; i++) { const u = i / 128, w = o.wave[(i * 8) % E.WAVE_N] * amp * Math.sin(Math.PI * u); const x = h.x + dx * u + nx * w, y = h.y + dy * u + ny * w; if (i) c.lineTo(x, y); else c.moveTo(x, y); } c.stroke(); } c.restore();
+    c.save(); c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = '#000'; for (const pass of [0, 1]) { c.strokeStyle = pass ? o.info.color : 'rgba(0,0,0,0.7)'; c.lineWidth = pass ? 4 : 10; c.beginPath(); for (let i = 0; i <= 128; i++) { const u = i / 128, w = o.glance(i * 8) * amp * Math.sin(Math.PI * u); const x = h.x + dx * u + nx * w, y = h.y + dy * u + ny * w; if (i) c.lineTo(x, y); else c.moveTo(x, y); } c.stroke(); } c.restore();
   }
 
   const HOT = { core: 'move', rim: 'edge: size and shift', handle: 'pull out the wave', shelf: 'take' };
@@ -83,7 +89,7 @@
   }
 
   function drawPointerNote(c, p) {
-    const t = p.hot && HOT[p.hot.type]; if (t && !AR.unfold.active) strip(c, t, p.x + (p.kind === 'hand' ? 32 : 18), p.y - (p.kind === 'hand' ? 34 : 20), 16, '#000', '#fff', 'left');
+    if (p.kind === 'touch') return; const t = p.hot && HOT[p.hot.type]; if (t && !AR.unfold.active) strip(c, t, p.x + (p.kind === 'hand' ? 32 : 18), p.y - (p.kind === 'hand' ? 34 : 20), 16, '#000', '#fff', 'left');
   }
 
   function drawCounting(c, q) {
@@ -109,11 +115,11 @@
     const hot = new Map(), pulled = new Set(), held = new Set();
     for (const p of S.pointers) { if (p.hot && p.hot.o) hot.set(p.hot.o, p.hot.type); if (p.grab && p.grab.o) { held.add(p.grab.o); if (p.grab.mode === 'string') pulled.add(p.grab.o); } }
     const under = U.active ? 1 - 0.8 * clamp(U.t, 0, 1) : 1; c.save(); c.globalAlpha = under;
-    if (under > 0.99) for (const o of S.objects) drawHandle(c, o, hot.get(o) === 'handle', pulled.has(o));
+    if (under > 0.99) for (const o of S.objects) if (o.ready()) drawHandle(c, o, hot.get(o) === 'handle', pulled.has(o));
     for (const o of S.objects) { if (under <= 0.99) { c.save(); c.globalAlpha = under * 0.6; const v = vertsOf(o); figure(c, o.x, o.y, o.r, o, v); c.fillStyle = o.info.color; c.fill(); c.restore(); } else drawObj(c, o, hot.get(o), held.has(o), pos, playing); }
     c.restore();
     if (under > 0.99) for (const o of S.objects) if (!o.leaving) {
-      const y = o.y + o.r + 20; strip(c, o.info.name, o.x, y, 16, 'rgba(0,0,0,0.72)', '#fff'); if (o.noteT > 0) { c.save(); c.globalAlpha = clamp(o.noteT * 3, 0, 1); strip(c, o.note, o.x, o.y - o.r - 26, 18, '#fff', '#000'); c.restore(); }
+      const y = o.y + o.r + 20 * S.C; strip(c, o.info.name, o.x, y, 16, 'rgba(0,0,0,0.72)', '#fff'); if (o.rec) AR.recNote(c, o, o.x, o.y); else if (o.noteT > 0) { c.save(); c.globalAlpha = clamp(o.noteT * 3, 0, 1); strip(c, o.note, o.x, o.y - o.r - 26, 18, '#fff', '#000'); c.restore(); }
     }
     if (S.seed) drawSeed(c, S.seed);
     U.draw(c);

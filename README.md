@@ -7,7 +7,7 @@ Make music with your hands in front of a webcam. Every shape on the screen is a 
 1. **Easiest:** open `index.html` in Chrome (double-click it or drag it into the window).
 2. **If the camera does not start, or you need Safari:** double-click `start.command`. It starts a local server and opens the page. If macOS refuses to run it, open Terminal, type `bash `, drag `start.command` into the window and press Enter.
 
-Click "Turn on the camera" and allow access. The hints at the bottom of the screen take it from there. No internet is needed: the page is not allowed to use the network, so the video goes nowhere.
+Click "Turn on the camera" and allow access. The hints at the bottom of the screen take it from there. No internet is needed: the page is not allowed to use the network, so video and sound go nowhere.
 
 ## Gestures
 
@@ -27,6 +27,7 @@ A pinch is your thumb and index finger brought together.
 | Make a fist and hold it (in the unfolded view) | fold it back |
 | Fist over the stage, down or up | master filter: darker or thinner |
 | Two pinches together on an empty spot, pull apart | create a new shape; hand height picks the instrument |
+| Take My sound from the shelf, then knock or say something | record your own loop |
 | Carry a shape to the shelf and let go | remove it |
 
 ## What controls what
@@ -50,10 +51,21 @@ The circle is one turn of the loop, and the playhead runs clockwise. An angle on
 | Bass | 1 bar, notes of the current chord | 130 Hz … 6 kHz |
 | Melody | 2 bars, pentatonic | 260 Hz … 13 kHz |
 | Atmosphere | 2 bars, chords; the outline is the volume around the circle | 170 Hz … 8 kHz |
+| My sound | 1 bar, your recording | 180 Hz … 17 kHz |
 
 Melody and bass take notes only from the chosen harmony, so you cannot play a wrong one.
 
 **The unfolded view** shows one loop on two time scales. The top is one wave period: milliseconds, timbre. The bottom is one turn of the circle: seconds, notes and hits. Both lines are sculpted with a pinch, and the wave can be pulled with two hands at once. The bars on the right show how the harmonics change.
+
+## Your own sound
+
+Pull My sound from the shelf and allow the microphone. The loops go silent for a moment. Knock on the table, clap or say "aaa": recording starts by itself, stops when the sound ends (2 seconds at most) and turns into a loop. You can have several.
+
+A sound with a pitch, such as "aaa", is tuned to the nearest note of the harmony, and the rows in the unfolded view move it along the scale. A knock is just played higher or lower. In the unfolded view you can also shape the loudness of the recording, reverse it or record it again.
+
+## Phone
+
+Turn the phone sideways. Every finger on the screen works like a pinch, two fingers on a shape stretch and turn it, and the number of corners is set at the top. The camera works too: stand the phone up and step back so that both hands are in the picture. If an iPhone is silent, check the ring/silent switch.
 
 ## Mouse and keyboard
 
@@ -73,6 +85,7 @@ Pressing the mouse works like a pinch. Wheel: size. Shift + wheel: rotation. Dou
 | `src/engine.js` | sound: clock, instruments, filters, echo, reverb, limiter. Runs in the audio thread |
 | `src/audio.js` | bridge between the page and the engine, WAV recording |
 | `src/hands.js` | camera, MediaPipe model, smoothing, pinch, fist, finger count |
+| `src/mic.js` | your own sound: listening, trimming, finding the pitch |
 | `src/poses.js` | hand model for the drawn hints |
 | `src/stage.js` | shapes and everything hands do with them |
 | `src/unfold.js` | unfolded view: sculpting the wave, painting the loop |

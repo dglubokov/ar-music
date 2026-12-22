@@ -27,6 +27,7 @@ function engineModule() {
     bass:  { S: 16, d: 1, cut: [130, 6000],   dly: 0.00, rev: 0.02,  duck: 0.45, vol: 0.34 },
     keys:  { S: 16, d: 2, cut: [260, 13000],  dly: 0.34, rev: 0.30,  duck: 0.18, vol: 0.42 },
     pad:   { S: 16, d: 2, cut: [170, 8000],   dly: 0.05, rev: 0.42,  duck: 0.50, vol: 0.17 },
+    voice: { S: 16, d: 1, cut: [180, 17000],  dly: 0.16, rev: 0.20,  duck: 0.10, vol: 0.50 },
   };
 
   /* Harmony: four chords, one bar each. bass: root (MIDI), rows: bass degrees
@@ -55,7 +56,17 @@ function engineModule() {
       { bass: 33, rows: MIN, pad: [55, 60, 64, 67, 71] },
       { bass: 35, rows: MIN, pad: [54, 57, 62, 66, 69] } ] },
   ];
-  const KEYS_ROWS = 11, BASS_ROWS = 7;
+  const KEYS_ROWS = 11, BASS_ROWS = 7, VOICE_ROWS = 9;
+  /* How fast to play a recording for a given row (4 is the middle). A sound with a pitch, such as
+     "aaa", is tuned to the nearest note of the melody scale and then moves along that scale.
+     A knock has no pitch, so it is simply played higher or lower. */
+  const KNOCK = [-12, -7, -5, -3, 0, 3, 5, 7, 12];
+  function voiceRate(row, base, scale) {
+    if (base === null || base === undefined) return Math.pow(2, KNOCK[row] / 12);
+    const note = (i) => scale[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5);
+    let near = 0; for (let i = -20; i < 25; i++) if (Math.abs(note(i) - base) < Math.abs(note(near) - base)) near = i;
+    return Math.pow(2, (note(near + row - 4) - base) / 12);
+  }
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
   /* ------------------------------------------------------------------ */
@@ -152,6 +163,7 @@ function engineModule() {
       case 'snare': return additive([1, 0.0, 0.32, 0.0, 0.1]);
       case 'hat': return SHAPES.square();
       case 'bass': return softSaw(44, 1.0);
+      case 'voice': return new Float32Array(WAVE_N).fill(0.8);   // here it is not a wave but the loudness over the recording
       case 'keys': return additive([1, 0.42, 0.10, 0.20, 0.04, 0.02, 0.07]);
       default: return softSaw(30, 1.15);
     }
@@ -333,7 +345,24 @@ function engineModule() {
       }
     }
 
-    const POLY = { kick: [Kick, 3], snare: [Snare, 3], hat: [Hat, 4], bass: [Bass, 1], keys: [Pluck, 9], pad: [PadVoice, 15] };
+    class Sampler { /* your own recording */
+      constructor() { this.active = false; }
+      start(at, rate) { this.active = true; this.at = at; this.rate = rate; this.pos = 1; this.fade = 1; this.cut = false; }
+      render(tr, L, R, n) {
+        const B = tr.sample, V = tr.env; if (!B) { this.active = false; return; } const end = B.length - 3, kc = this.kc || (this.kc = decay(0.006)), q = 511 / B.length;
+        for (let i = this.at; i < n; i++) {
+          const k = this.pos | 0; if (k >= end) { this.active = false; break; }
+          const f = this.pos - k, a = B[k - 1], b = B[k], c = B[k + 1], d = B[k + 2], u = this.pos * q, j = u | 0;
+          const s = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+          const e = V ? Math.abs(V[j] + (V[j + 1] - V[j]) * (u - j)) : 0.8;
+          if (this.cut) { this.fade *= kc; if (this.fade < 0.001) { this.active = false; break; } }
+          L[i] += s * e * this.fade; this.pos += this.rate;
+        }
+        this.at = 0;
+      }
+    }
+
+    const POLY = { voice: [Sampler, 4], kick: [Kick, 3], snare: [Snare, 3], hat: [Hat, 4], bass: [Bass, 1], keys: [Pluck, 9], pad: [PadVoice, 15] };
 
     /* ---------------- a loop (one shape on the screen) ---------------- */
     class Track {
@@ -346,7 +375,7 @@ function engineModule() {
         this.voices = []; const [C, n] = POLY[m.kind]; for (let i = 0; i < n; i++) this.voices.push(new C());
         this.vi = 0; this.L = new Float32Array(BLOCK); this.R = new Float32Array(BLOCK);
         this.f = new Float64Array(8); this.stereo = m.kind === 'keys' || m.kind === 'pad';
-        this.meter = 0; this.dead = false; this.drone = 0; this.dronePh = 0; this.shape = 1; this.chord = -1; this.air = 0; this.lfo = 0;
+        this.meter = 0; this.dead = false; this.drone = 0; this.dronePh = 0; this.shape = 1; this.chord = -1; this.air = 0; this.lfo = 0; this.sample = null; this.env = null; this.base = null;
         this.set(m); this.g = 0; this.pan = this.panT; this.c = this.cT;
       }
       set(m) {
@@ -380,6 +409,9 @@ function engineModule() {
         } else if (this.kind === 'keys') {
           const sc = MOODS[E.mood].scale, row = clamp(Math.round(lvl * (KEYS_ROWS - 1)), 0, KEYS_ROWS - 1);
           this.voice().start(at, 1, mtof(sc[row]));
+        } else if (this.kind === 'voice') {
+          if (!this.sample) return; for (const v of this.voices) if (v.active) v.cut = true;   // a new hit gently cuts the previous one
+          this.voice().start(at, voiceRate(clamp(Math.round(lvl * (VOICE_ROWS - 1)), 0, VOICE_ROWS - 1), this.base, MOODS[E.mood].scale));
         } else this.voice().start(at, lvl);
         if (this.kind === 'kick' && this.on) { E.duckV = Math.min(1, this.gT * 1.1); E.duckAt = at; }
       }
@@ -454,6 +486,8 @@ function engineModule() {
           case 'del': { const t = this.find(m.id); if (t) t.dead = true; break; }
           case 'set': { const t = this.find(m.id); if (t) t.set(m); break; }
           case 'table': { const t = this.find(m.id); if (t) t.setTable(m.buf); break; }
+          case 'sample': { const t = this.find(m.id); if (t) { t.sample = m.buf; t.base = m.base; } break; }
+          case 'env': { const t = this.find(m.id); if (t) t.env = m.env; break; }
           case 'play': if (m.on) this.start(); else this.stop(); break;
           case 'bpm': this.bpm = clamp(m.v, 40, 220); break;
           case 'swing': this.swing = clamp(m.v, 0, 0.5); break;
@@ -591,9 +625,17 @@ function engineModule() {
     return E;
   }
 
-  const api = { KINDS, MOODS, KEYS_ROWS, BASS_ROWS, WAVE_N, TABLE_SIZE, LEVELS, SHAPES, buildTable, defaultWave, createEngine, mtof, fft };
+  const api = { KINDS, MOODS, KEYS_ROWS, BASS_ROWS, VOICE_ROWS, voiceRate, WAVE_N, TABLE_SIZE, LEVELS, SHAPES, buildTable, defaultWave, createEngine, mtof, fft };
 
   if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') {
+    /* microphone: passes pieces of the input to the page */
+    registerProcessor('ar-mic', class extends AudioWorkletProcessor {
+      constructor() { super(); this.b = new Float32Array(512); this.n = 0; this.on = true; this.port.onmessage = () => { this.on = false; }; }
+      process(inputs) {
+        const x = inputs[0] && inputs[0][0]; if (x) for (let i = 0; i < x.length; i++) { this.b[this.n++] = x[i]; if (this.n === 512) { this.port.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(512); this.n = 0; } }
+        return this.on;
+      }
+    });
     registerProcessor('ar-engine', class extends AudioWorkletProcessor {
       constructor() {
         super();

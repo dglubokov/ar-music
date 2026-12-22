@@ -2,7 +2,7 @@
    colour on the screen always means sound. */
 * { box-sizing: border-box; margin: 0; }
 :root { --shelf: 150px; --red: #F03A2E; }
-html, body { height: 100%; overflow: hidden; background: #2b2e31; color: #fff; font: 500 16px/1.3 Jost, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; background: #2b2e31; color: #fff; font: 500 16px/1.3 Jost, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 [hidden] { display: none !important; }
@@ -71,6 +71,25 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #shapes .hot, #shapes button:hover { background: #fff; color: #000; }
 #shapes .hot canvas, #shapes button:hover canvas { filter: invert(1); }
 
+#shapes .own { display: none; }
+.own #shapes .own { display: grid; }
+.own #shapes button:has(canvas) { display: none; }
+
+/* touch screen: the number of corners, instead of fingers in front of the camera */
+#corners { position: absolute; left: 50%; top: 1.6%; transform: translateX(-50%); display: flex; align-items: center; background: #000; font-size: 18px; }
+#corners span { padding: 0 6px 0 14px; font-size: 15px; font-weight: 400; }
+#corners button { min-width: 44px; height: 44px; font-weight: 600; }
+#corners .now { background: #fff; color: #000; }
+.unfolded #corners { display: none; }
+
+/* a phone held upright */
+#turn { position: absolute; inset: 0; display: none; place-content: center; justify-items: center; gap: 14px; padding: 30px; text-align: center; background: #000; z-index: 5; }
+#turn b { font-size: 30px; line-height: 1.1; }
+#turn span { max-width: 17em; font-weight: 400; }
+#turn i { width: 62px; height: 110px; border: 5px solid #fff; margin-bottom: 26px; animation: turn 2.6s ease-in-out infinite; }
+@keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 700px) { #turn { display: grid; } }
+
 /* hint */
 #hint { position: absolute; left: 50%; bottom: 1.6%; transform: translateX(-50%); width: min(900px, 62vw); display: grid; grid-template-columns: 172px 1fr auto; align-items: center; gap: 18px; padding: 6px 18px 6px 8px; background: #fff; color: #000; pointer-events: none; }
 #hint canvas { width: 172px; height: 104px; }
@@ -106,5 +125,28 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #intro-msg { margin-top: 1.9em; font-size: 16px; font-weight: 400; max-width: 27em; }
 
 @media (max-height: 720px) { #hint canvas { width: 138px; height: 84px; } #hint { grid-template-columns: 138px 1fr auto; } #hint p { font-size: 16px; } #tempo b { font-size: 48px; } #shelf canvas { width: 46px; height: 46px; } #shelf button { font-size: 14px; } }
-@media (max-width: 900px) { #intro::before { clip-path: polygon(0 0, 100% 0, 100% 34%, 0 46%); } #intro-text { left: 7%; top: 72%; } #poster { opacity: 0.9; } }
+@media (max-width: 900px) and (orientation: portrait) { #intro::before { clip-path: polygon(0 0, 100% 0, 100% 34%, 0 46%); } #intro-text { left: 7%; top: 72%; } #poster { opacity: 0.9; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } #rec.on i { animation: none; } }
+
+/* a phone on its side */
+@media (max-height: 500px) {
+  #shelf button { display: flex; align-items: center; gap: 6px; left: 8px; transform: translateY(-50%); font-size: 12px; }
+  #shelf canvas { width: 31px; height: 31px; }
+  #desk { inset: 0 12px 0 auto; width: 96px; }
+  #desk span { font-size: 11px; padding-top: 1px; }
+  #tempo b { font-size: 30px; } #tempo i { width: 10px; height: 23px; } #mood b { font-size: 18px; } #clear b { font-size: 13px; padding-bottom: 2px; }
+  #play i { width: 25px; height: 25px; } #rec i { width: 21px; height: 21px; }
+  #desk .hot, #desk .press { box-shadow: 0 0 0 5px #fff; }
+  #corner { right: 12px; font-size: 11px; gap: 2px; bottom: 1.5%; }
+  #empty p { font-size: 18px; margin-bottom: 9px; } #empty button { font-size: 14px; padding: 8px 14px 9px; } #empty { top: 44%; }
+  #hint { grid-template-columns: 1fr auto; width: min(560px, 62vw); padding: 5px 12px 6px; gap: 12px; bottom: 1.2%; }
+  #hint canvas { display: none; } #hint p { font-size: 13px; line-height: 1.2; } #hint.ok p { font-size: 17px; } #hint output { font-size: 11px; } #hint button { font-size: 13px; border-bottom-width: 2px; } #hint div { gap: 2px; }
+  #fold-name { font-size: 17px; border-bottom-width: 3px; padding-bottom: 1px; top: 1.6%; left: 10px; }
+  #fold-close { font-size: 14px; padding: 5px 14px 6px; }
+  #shapes { grid-template: repeat(3, 1fr) / repeat(2, 1fr); gap: 2px; padding: 0 4px; } #shapes button { width: 100%; font-size: 11px; line-height: 1.05; } #shapes canvas { width: 42px; height: 24px; }
+  #corners { font-size: 15px; } #corners button { min-width: 38px; height: 32px; } #corners span { font-size: 12px; padding-left: 10px; }
+  #toast { font-size: 13px; padding: 6px 12px 7px; } #debug { font-size: 11px; }
+  #intro h1 { font-size: 46px; white-space: nowrap; line-height: 1; } #intro-text > p:first-of-type { font-size: 16px; margin: 0.6em 0 0.9em; } #intro-text div { gap: 11px; } #go-cam { font-size: 17px; } #go-mouse { font-size: 15px; } #intro-msg { font-size: 12px; margin-top: 1em; }
+}
+@media (orientation: portrait) and (max-width: 700px) { #intro h1 { font-size: 64px; } #intro-text { top: 71%; } }
+@media (prefers-reduced-motion: reduce) { #turn i { animation: none; transform: rotate(-90deg); } }

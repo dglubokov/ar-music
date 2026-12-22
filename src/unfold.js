@@ -21,7 +21,7 @@
       this.mid = (this.wave.y0 + this.wave.y1) / 2; this.amp = (this.wave.y1 - this.wave.y0) / 2 - 12;
     },
     start(o) {
-      if (this.active && this.o) return; this.layout(); this.o = o; this.active = true; this.t = 0; this.closing = 0; this.opened = performance.now(); this.edits = 0; this.from = AR.stage.handleAt(o);
+      if ((this.active && this.o) || !o.ready()) return; this.layout(); this.o = o; this.active = true; this.t = 0; this.closing = 0; this.opened = performance.now(); this.edits = 0; this.from = AR.stage.handleAt(o);
       AR.stage.last = o; AR.audio.focus(o.id); AR.ui.setMode('unfold', o); AR.stage.emit('unfold', o);
     },
     close() {
@@ -53,18 +53,19 @@
 
     /* ---------------- wave ---------------- */
     sculpt(p, g) {
-      const a = this.wave, u = clamp((p.x - a.x0) / (a.x1 - a.x0), 0, 0.9999), v = clamp((this.mid - p.y) / this.amp, -1, 1), w = this.o.wave; this.morph = null;
+      const a = this.wave, u = clamp((p.x - a.x0) / (a.x1 - a.x0), 0, 0.9999), v0 = clamp((this.mid - p.y) / this.amp, -1, 1), v = this.o.kind === 'voice' ? Math.abs(v0) : v0, w = this.o.wave, low = this.o.kind === 'voice' ? 0 : -1; this.morph = null;
       if (g.u === undefined) { g.u = u; g.v = w[Math.floor(u * N)]; }
       g.v += (v - g.v) * 0.45;                                 // the line eases towards the fingers
       const steps = Math.max(1, Math.ceil(Math.abs(u - g.u) * N / 3)), R = Math.round(this.wide * N * 2.6);
       for (let s = 1; s <= steps; s++) {
         const c = lerp(g.u, u, s / steps) * N, i0 = Math.floor(c) % N, d = g.v - w[i0]; if (Math.abs(d) < 1e-4) continue;
-        for (let k = -R; k <= R; k++) { const i = ((i0 + k) % N + N) % N, z = 1 - (k / R) * (k / R); w[i] = clamp(w[i] + d * z * z, -1, 1); }   // a bell with no kinks at the edges
+        for (let k = -R; k <= R; k++) { const i = ((i0 + k) % N + N) % N, z = 1 - (k / R) * (k / R); w[i] = clamp(w[i] + d * z * z, low, 1); }   // a bell with no kinks at the edges
       }
       g.u = u; this.dirty = true; this.edits++;
     },
     shape(name) {
       const o = this.o; if (!o) return; let to;
+      if (name === 'reverse') { o.setSample(Float32Array.from(o.sample).reverse(), o.base); AR.audio.hit(o.id, 0.5); AR.stage.emit('sculpted', o); return; }
       if (name === 'smooth') { to = new Float32Array(N); const R = 22; for (let i = 0; i < N; i++) { let s = 0, q = 0; for (let k = -R; k <= R; k++) { const c = 1 + Math.cos(Math.PI * k / (R + 1)); s += c * o.wave[((i + k) % N + N) % N]; q += c; } to[i] = s / q; } }
       else to = name === 'reset' ? E.defaultWave(o.kind) : E.SHAPES[name]();
       this.morph = { from: Float32Array.from(o.wave), to, t: 0 }; AR.stage.emit('sculpted', o);
@@ -104,13 +105,13 @@
       if (this.morph) { const m = this.morph; m.t = Math.min(1, m.t + dt / 0.22); const k = ease(m.t); for (let i = 0; i < N; i++) o.wave[i] = lerp(m.from[i], m.to[i], k); this.dirty = true; if (m.t >= 1) this.morph = null; }
       if (this.dirty) { o.pushWave(); this.dirty = false; }
       const busy = AR.stage.pointers.some((p) => p.down && p.grab && p.grab.part === 'wave');
-      if (o.tonal() || o.kind === 'pad') this.setDrone(busy);
-      else if (busy) { const b = Math.floor(AR.audio.position() / 2); if (b !== this.lastBeat) { this.lastBeat = b; AR.audio.hit(o.id, 1); } }
+      if ((o.tonal() && o.kind !== 'voice') || o.kind === 'pad') this.setDrone(busy);
+      else if (busy) { const b = Math.floor(AR.audio.position() / 2); if (b !== this.lastBeat) { this.lastBeat = b; if (o.kind !== 'voice' || b % 2 === 0) AR.audio.hit(o.id, o.kind === 'voice' ? 0.5 : 1); } }
     },
 
     /* ---------------- drawing ---------------- */
     draw(c) {
-      if (!this.active) return; const o = this.o, { W, H } = AR.stage, k = ease(clamp(this.t, 0, 1)), a = this.wave, b = this.loop, col = o.info.color;
+      if (!this.active) return; const o = this.o, { W, H, T } = AR.stage, own = o.kind === 'voice', k = ease(clamp(this.t, 0, 1)), a = this.wave, b = this.loop, col = o.info.color;
       this.from = AR.stage.handleAt(o);
       /* black band: wave, white band: loop */
       c.save(); c.globalAlpha = k; c.fillStyle = 'rgba(0,0,0,0.80)'; c.fillRect(0, a.y0 - H * 0.03, W * k, a.y1 - a.y0 + H * 0.055); c.fillStyle = 'rgba(255,255,255,0.93)'; c.fillRect(W * (1 - k), b.y0 - H * 0.05, W, b.y1 - b.y0 + H * 0.075); c.restore();
@@ -120,15 +121,16 @@
       c.save(); c.globalAlpha = k; c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 1; c.beginPath(); c.moveTo(a.x0 - W * 0.015, this.mid); c.lineTo(a.x1 + W * 0.015, this.mid);
       for (let q = 0; q <= 4; q++) { const x = a.x0 + (a.x1 - a.x0) * q / 4; c.moveTo(x, a.y0); c.lineTo(x, a.y1); } c.stroke();
       c.strokeStyle = 'rgba(255,255,255,0.34)'; c.lineWidth = 2; c.beginPath();
-      for (const s of [-1, 1]) { let first = true; for (let i = 0; i <= 128; i++) { const u = i / 128 + s, x = a.x0 + u * (a.x1 - a.x0); if (u < -0.022 || u > 1.022) continue; const y = this.mid - o.wave[(i * 4) % N] * this.amp; if (first) c.moveTo(x, y); else c.lineTo(x, y); first = false; } } c.stroke(); c.restore();
-      c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = col; c.lineWidth = lerp(3, 6, k); c.beginPath(); for (let i = 0; i <= N; i += 2) { const x = X(i / N), y = Y(o.wave[i % N]); if (i) c.lineTo(x, y); else c.moveTo(x, y); } c.stroke();
+      if (!own) for (const s of [-1, 1]) { let first = true; for (let i = 0; i <= 128; i++) { const u = i / 128 + s, x = a.x0 + u * (a.x1 - a.x0); if (u < -0.022 || u > 1.022) continue; const y = this.mid - o.wave[(i * 4) % N] * this.amp; if (first) c.moveTo(x, y); else c.lineTo(x, y); first = false; } } c.stroke(); c.restore();
+      if (own) { c.fillStyle = col; const bw = (a.x1 - a.x0) / 256 * k; for (let i = 0; i < 256; i++) { const j = i * 2, h = Math.max(1, o.look[j] * Math.abs(o.wave[j]) * this.amp * k); c.globalAlpha = 0.85; c.fillRect(X(i / 256), Y(0) - h, Math.max(1, bw * 0.7), h * 2); } c.globalAlpha = 1; }   // the recording itself, the line above it is its loudness
+      c.save(); c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = own ? '#fff' : col; c.lineWidth = own ? 3 : lerp(3, 6, k) * (T < 0.8 ? 0.7 : 1); c.beginPath(); for (let i = 0; i <= N; i += 2) { const x = X(i / N), y = Y(o.wave[i % N]); if (i) c.lineTo(x, y); else c.moveTo(x, y); } c.stroke();
       for (const p of AR.stage.pointers) if (p.down && p.grab && p.grab.part === 'wave') { const u = clamp((p.x - a.x0) / (a.x1 - a.x0), 0, 0.999), w = this.wide * N * 1.5, i0 = Math.floor(u * N); c.strokeStyle = '#fff'; c.lineWidth = 9; c.beginPath(); for (let i = Math.max(0, i0 - w); i <= Math.min(N, i0 + w); i += 2) { const j = Math.floor(i), x = X(j / N), y = Y(o.wave[j % N]); if (i === Math.max(0, i0 - w)) c.moveTo(x, y); else c.lineTo(x, y); } c.stroke(); }
       c.restore();
 
       /* harmonics: bars on the right, decibel scale */
       c.save(); c.globalAlpha = k; const hx = a.x1 + W * 0.022, hw = W * 0.10, rows = 16, rh = (a.y1 - a.y0) / rows;
-      c.font = AR.font(13, 500); c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
-      for (let i = 0; i < rows; i++) { const db = 20 * Math.log10(o.harm[i] + 1e-6), q = clamp((db + 54) / 54, 0, 1); c.fillStyle = 'rgba(255,255,255,0.16)'; c.fillRect(hx, a.y0 + i * rh + rh * 0.42, hw, 1); c.fillStyle = col; c.fillRect(hx, a.y0 + i * rh + rh * 0.16, hw * q, rh * 0.62); }
+      c.font = AR.font(13 * T, 500); c.fillStyle = '#fff'; c.textBaseline = 'alphabetic';
+      if (!own) for (let i = 0; i < rows; i++) { const db = 20 * Math.log10(o.harm[i] + 1e-6), q = clamp((db + 54) / 54, 0, 1); c.fillStyle = 'rgba(255,255,255,0.16)'; c.fillRect(hx, a.y0 + i * rh + rh * 0.42, hw, 1); c.fillStyle = col; c.fillRect(hx, a.y0 + i * rh + rh * 0.16, hw * q, rh * 0.62); }
       c.restore();
 
       /* loop */
@@ -146,9 +148,9 @@
 
       /* labels */
       c.save(); c.globalAlpha = k; c.textBaseline = 'alphabetic'; const f0 = { kick: 47, snare: 182 }[o.kind], ch = E.MOODS[AR.audio.mood].chords[0], hz = f0 || (o.kind === 'bass' ? E.mtof(ch.bass + 12) : o.kind === 'hat' ? 0 : E.mtof(ch.bass + 24));
-      c.fillStyle = '#fff'; c.font = AR.font(17, 600); const t1 = 'Wave: one period'; c.fillText(t1, a.x0, a.y0 - 8); const w1 = c.measureText(t1).width; c.font = AR.font(15, 400); c.fillStyle = 'rgba(255,255,255,0.8)'; if (hz) c.fillText(AR.fmt.n(1000 / hz, 1) + ' ms at ' + Math.round(hz) + ' Hz', a.x0 + w1 + 14, a.y0 - 8); c.fillText('Harmonics', hx, a.y0 - 8);
-      c.fillStyle = '#000'; c.font = AR.font(17, 600); const t2 = o.kind === 'pad' ? 'Loop: volume around the circle' : o.tonal() ? 'Loop: notes' : 'Loop: hits'; c.fillText(t2, b.x0, b.y0 - 11); const w2 = c.measureText(t2).width; c.font = AR.font(15, 400); const bars = S * o.d / 16;
-      c.fillText((bars === 0.5 ? 'half a bar' : bars === 1 ? 'one bar' : '2 bars') + ', ' + AR.fmt.n(S * o.d * 15 / AR.audio.bpm, 1) + ' s', b.x0 + w2 + 14, b.y0 - 11); c.restore();
+      c.fillStyle = '#fff'; c.font = AR.font(17 * T, 600); const t1 = own ? 'Your recording' : 'Wave: one period'; c.fillText(t1, a.x0, a.y0 - 8); const w1 = c.measureText(t1).width; c.font = AR.font(15 * T, 400); c.fillStyle = 'rgba(255,255,255,0.8)'; if (own) c.fillText(AR.fmt.n(o.sample.length / AR.audio.ctx.sampleRate, 1) + ' s' + (o.base === null ? '' : ', tuned to the harmony'), a.x0 + w1 + 14, a.y0 - 8); else if (hz) c.fillText(AR.fmt.n(1000 / hz, 1) + ' ms at ' + Math.round(hz) + ' Hz', a.x0 + w1 + 14, a.y0 - 8); if (!own && T >= 0.8) c.fillText('Harmonics', hx, a.y0 - 8); if (o.rec) AR.recNote(c, o, W / 2, this.mid);
+      c.fillStyle = '#000'; c.font = AR.font(17 * T, 600); const t2 = o.kind === 'pad' ? 'Loop: volume around the circle' : o.tonal() ? 'Loop: notes' : 'Loop: hits'; c.fillText(t2, b.x0, b.y0 - (T < 0.8 ? 5 : 11)); const w2 = c.measureText(t2).width; c.font = AR.font(15 * T, 400); const bars = S * o.d / 16;
+      c.fillText((bars === 0.5 ? 'half a bar' : bars === 1 ? 'one bar' : '2 bars') + ', ' + AR.fmt.n(S * o.d * 15 / AR.audio.bpm, 1) + ' s', b.x0 + w2 + 14, b.y0 - (T < 0.8 ? 5 : 11)); c.restore();
     },
   };
 })();

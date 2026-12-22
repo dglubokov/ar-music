@@ -53,7 +53,10 @@
 
     table(wave, harmonics) { return E.buildTable(wave, pool.pop() || new Float32Array(E.TABLE_SIZE), harmonics); },
     add(o, p) { const table = this.table(o.wave, o.harm); this.send(Object.assign({ t: 'add', id: o.id, kind: o.kind, table }, p), [table.buffer]); },
-    wave(o) { const buf = this.table(o.wave, o.harm); this.send({ t: 'table', id: o.id, buf }, [buf.buffer]); },
+    mute(on) { this.send({ t: 'vol', v: on ? 0 : 0.78 }); },
+    sample(o) { const buf = Float32Array.from(o.sample); this.send({ t: 'env', id: o.id, env: Float32Array.from(o.wave) }); this.send({ t: 'sample', id: o.id, buf, base: o.base }, [buf.buffer]); },
+    wave(o) { if (o.kind === 'voice') { this.send({ t: 'env', id: o.id, env: Float32Array.from(o.wave) }); return; } this.table_(o); },
+    table_(o) { const buf = this.table(o.wave, o.harm); this.send({ t: 'table', id: o.id, buf }, [buf.buffer]); },
     set(id, p) { this.send(Object.assign({ t: 'set', id }, p)); },
     remove(id) { this.send({ t: 'del', id }); this.levels.delete(id); },
     play(on) { this.send({ t: 'play', on }); },
