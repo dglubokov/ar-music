@@ -20,7 +20,7 @@ A pinch is your thumb and index finger brought together.
 | Pinch the edge, pull out or push in | louder or quieter |
 | Pinch the edge, slide around the circle | shift the rhythm |
 | Two pinches on a shape, move apart or turn | volume and shift at once |
-| One hand holds a shape, the other shows 1–5 fingers | that many corners, that many hits |
+| Pinch a button in the bar at the top | 1–5 corners, a random loop, edit, delete. The bar belongs to the shape with the bright ring |
 | Short pinch on a shape | turn the loop on or off |
 | Short pinch on the edge | add or remove one hit |
 | Pull the black tab with the wave | unfold the sound |
@@ -28,7 +28,8 @@ A pinch is your thumb and index finger brought together.
 | Fist over the stage, down or up | master filter: darker or thinner |
 | Two pinches together on an empty spot, pull apart | create a new shape; hand height picks the instrument |
 | Take My sound from the shelf, then knock or say something | record your own loop |
-| Carry a shape to the shelf and let go | remove it |
+| Delete in the bar, or carry a shape to the shelf and let go | remove it |
+| Pinch Undo | take back the last deletion, reset or random loop, for 8 seconds |
 
 ## What controls what
 
@@ -55,22 +56,35 @@ The circle is one turn of the loop, and the playhead runs clockwise. An angle on
 
 Melody and bass take notes only from the chosen harmony, so you cannot play a wrong one.
 
-**The unfolded view** shows one loop on two time scales. The top is one wave period: milliseconds, timbre. The bottom is one turn of the circle: seconds, notes and hits. Both lines are sculpted with a pinch, and the wave can be pulled with two hands at once. The bars on the right show how the harmonics change.
+**The unfolded view** shows one loop on two time scales. The top is one wave period: milliseconds, timbre. The bottom is one turn of the circle: seconds, notes and hits. Both lines are sculpted with a pinch, and the wave can be pulled with two hands at once. The wave behaves like a string: it follows the movement of the hand and never jumps to it, and until you let go you can bring it back. Pull width on the right sets how much of the line moves. The volume is evened out, so a new wave changes the timbre and not the loudness.
+
+**Effects** are on the right, separately for every shape: Echo (dotted eighths, in time with the tempo), Reverb and Drive. By hand, pinch a slider and move right or up.
 
 ## Your own sound
 
-Pull My sound from the shelf and allow the microphone. The loops go silent for a moment. Knock on the table, clap or say "aaa": recording starts by itself, stops when the sound ends (2 seconds at most) and turns into a loop. You can have several.
+Pull My sound from the shelf and allow the microphone. The loops go silent for a moment. Knock on the table, clap or say "aaa": recording starts by itself, stops when the sound ends (4 seconds at most) and turns into a loop. You can have several.
+
+Press Edit in the bar to choose how it plays:
+
+- **Hits.** The recording is played once per corner, like a drum or a note.
+- **Pad.** The recording becomes a continuous atmosphere: a cloud of short overlapping pieces (granular synthesis). A sound with a pitch sings the current chord, a knock turns into a texture. The outline is the volume around the circle, as in the Atmosphere.
+
+Pitch moves the sound by up to 12 semitones either way. Softness makes the start and the end gradual, and in Pad mode it makes the pieces longer. The white edges cut the recording. Each mode keeps its own loop and effects.
 
 A sound with a pitch, such as "aaa", is tuned to the nearest note of the harmony, and the rows in the unfolded view move it along the scale. A knock is just played higher or lower. In the unfolded view you can also shape the loudness of the recording, reverse it or record it again.
 
+## Random loops
+
+Random in the bar makes a new loop for one shape, Shuffle on the right does it for all of them, and "Make a random track" on the empty stage builds everything at once. In the unfolded view you can change only the rhythm or only the notes. It is not pure chance: strong beats are likelier than weak ones, and a melody moves in small steps, stays in the harmony and often repeats itself.
+
 ## Phone
 
-Turn the phone sideways. Every finger on the screen works like a pinch, two fingers on a shape stretch and turn it, and the number of corners is set at the top. The camera works too: stand the phone up and step back so that both hands are in the picture. If an iPhone is silent, check the ring/silent switch.
+Turn the phone sideways. Every finger on the screen works like a pinch, two fingers on a shape stretch and turn it, and the bar at the top works with a tap. The camera works too: stand the phone up and step back so that both hands are in the picture. If an iPhone is silent, tap the screen, turn the volume up and check the silent mode switch.
 
 ## Mouse and keyboard
 
 Pressing the mouse works like a pinch. Wheel: size. Shift + wheel: rotation. Double-click: unfold.
-`1`–`5` corners, arrows for size and rotation, `Enter` unfold, `Esc` fold, `M` mute the loop, `Delete` remove, `Space` pause, `R` record to WAV, `F` full screen, `B` hide the video, `D` latency panel.
+`1`–`5` corners, arrows for size and rotation, `Enter` unfold, `Esc` fold, `M` mute the loop, `G` random loop, `Delete` remove, `Z` undo, `Space` pause, `R` record to WAV, `F` full screen, `B` hide the video, `D` latency panel.
 
 ## If something is off
 
@@ -82,12 +96,12 @@ Pressing the mouse works like a pinch. Wheel: size. Shift + wheel: rotation. Dou
 
 | File | What it does |
 |---|---|
-| `src/engine.js` | sound: clock, instruments, filters, echo, reverb, limiter. Runs in the audio thread |
+| `src/engine.js` | sound: clock, instruments, your recording, filters, drive, echo, reverb, limiter. Runs in the audio thread |
 | `src/audio.js` | bridge between the page and the engine, WAV recording |
-| `src/hands.js` | camera, MediaPipe model, smoothing, pinch, fist, finger count |
+| `src/hands.js` | camera, MediaPipe model, smoothing, pinch, fist |
 | `src/mic.js` | your own sound: listening, trimming, finding the pitch |
 | `src/poses.js` | hand model for the drawn hints |
-| `src/stage.js` | shapes and everything hands do with them |
+| `src/stage.js` | shapes and everything hands do with them, random loops |
 | `src/unfold.js` | unfolded view: sculpting the wave, painting the loop |
 | `src/draw.js` | drawing |
 | `src/hints.js` | hints |

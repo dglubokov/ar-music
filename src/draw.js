@@ -12,7 +12,7 @@
   function figure(c, x, y, R, o, verts) {
     const P = verts.map((v) => [x + Math.cos(v.a) * R * v.k, y + Math.sin(v.a) * R * v.k]);
     c.beginPath();
-    if (o.kind === 'pad') {
+    if (o.flow) {
       const n = P.length; for (let i = 0; i < n; i++) { const p0 = P[(i + n - 1) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n]; if (!i) c.moveTo(p1[0], p1[1]); c.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); }
     } else if (P.length === 0) c.arc(x, y, R * 0.16, 0, TAU);
     else if (P.length === 1) {                                 // one hit: a wedge pointing at the moment of the hit
@@ -38,14 +38,15 @@
     const S = AR.stage, R = o.r * o.grow, x = o.x, y = o.y, col = o.info.color, dim = o.leaving ? o.grow : 1, alive = o.on && playing;
     if (R < 2) return; c.save(); c.globalAlpha = dim;
     /* the circle of time */
-    c.lineWidth = hot === 'rim' || held ? 4 : 1.5; c.strokeStyle = hot === 'rim' || held ? '#fff' : 'rgba(255,255,255,0.55)'; c.beginPath(); c.arc(x, y, R, 0, TAU); c.stroke();
+    /* the bright ring marks the shape that the bar at the top belongs to */
+    const chosen = S.last === o; c.lineWidth = hot === 'rim' || held ? 4 : chosen ? 3 : 1.5; c.strokeStyle = hot === 'rim' || held || chosen ? '#fff' : 'rgba(255,255,255,0.4)'; c.beginPath(); c.arc(x, y, R, 0, TAU); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.75)'; for (let i = 0; i < o.S; i++) { const a = -Math.PI / 2 + i * TAU / o.S, q = i % 4 === 0 ? 3 : 1.7; c.beginPath(); c.arc(x + Math.cos(a) * R, y + Math.sin(a) * R, q, 0, TAU); c.fill(); }
     /* the shape itself */
     const verts = vertsOf(o), k = 1 + 0.09 * o.pulse; figure(c, x, y, R * k, o, verts); c.lineJoin = 'miter'; c.miterLimit = 6;
     if (o.on && o.ready()) { c.fillStyle = col; c.fill(); if (verts.length > 2) { c.strokeStyle = col; c.lineWidth = R * 0.07; c.stroke(); } } else { c.fillStyle = 'rgba(0,0,0,0.35)'; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.stroke(); }
     if (hot === 'core') { figure(c, x, y, R * k * 1.0, o, verts); c.strokeStyle = o.kind === 'hat' && o.on ? '#000' : '#fff'; c.lineWidth = 3; c.stroke(); }
     /* corners on the circle and hit flashes */
-    if (o.kind !== 'pad') for (const v of verts) {
+    if (!o.flow) for (const v of verts) {
       const f = o.flash[v.i], px = x + Math.cos(v.a) * R, py = y + Math.sin(v.a) * R, qx = x + Math.cos(v.a) * R * v.k * k, qy = y + Math.sin(v.a) * R * v.k * k;
       if (v.k < 0.93) { c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 1; c.beginPath(); c.moveTo(qx, qy); c.lineTo(px, py); c.stroke(); }
       c.fillStyle = '#fff'; c.beginPath(); c.arc(px, py, 4.5 + 6 * f, 0, TAU); c.fill(); if (f > 0.05) { c.strokeStyle = `rgba(255,255,255,${f.toFixed(3)})`; c.lineWidth = 3; c.beginPath(); c.arc(px, py, 8 + 26 * (1 - f), 0, TAU); c.stroke(); }
@@ -92,13 +93,6 @@
     if (p.kind === 'touch') return; const t = p.hot && HOT[p.hot.type]; if (t && !AR.unfold.active) strip(c, t, p.x + (p.kind === 'hand' ? 32 : 18), p.y - (p.kind === 'hand' ? 34 : 20), 16, '#000', '#fff', 'left');
   }
 
-  function drawCounting(c, q) {
-    const h = q.hand, r = 46, col = q.o.info.color, side = h.show[27] > q.o.x ? 1 : -1, x = clamp(h.show[27] + side * h.palm * 1.25, r + 8, AR.stage.W - r - 8), y = clamp(h.show[28] - h.palm * 0.5, r + 8, AR.stage.H - r);
-    c.save(); c.strokeStyle = col; c.lineWidth = 2; c.setLineDash([2, 8]); c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(q.o.x, q.o.y); c.stroke(); c.setLineDash([]);
-    c.fillStyle = '#000'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.strokeStyle = col; c.lineWidth = 8; c.beginPath(); c.arc(x, y, r - 4, -Math.PI / 2, -Math.PI / 2 + TAU * q.k); c.stroke();
-    c.fillStyle = '#fff'; c.font = AR.font(52, 700); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q.n, x, y + 3); c.restore();
-  }
-
   function drawFilter(c, h, v) {
     const x = h.lm[27] + (h.lm[27] > AR.stage.W * 0.75 ? -1 : 1) * h.palm * 1.25, y0 = h.djY, L = 0.26 * AR.stage.H; c.save();
     c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(x - 13, y0 - L - 6, 26, 2 * L + 12); c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x - 5, y0 - L, 10, 2 * L); c.fillStyle = '#fff'; c.fillRect(x - 5, Math.min(y0, y0 - v * L), 10, Math.abs(v * L)); c.fillRect(x - 13, y0 - v * L - 3, 26, 6); c.restore();
@@ -125,8 +119,7 @@
     U.draw(c);
     for (const p of S.pointers) if (p.grab && p.grab.mode === 'string') drawString(c, p.grab.o, p);
     for (const h of AR.hands.list) if (h.alive) drawHand(c, h);
-    for (const p of S.pointers) if (!p.down && !(S.counting && S.counting.hand === p)) drawPointerNote(c, p);
-    if (S.counting) drawCounting(c, S.counting);
+    for (const p of S.pointers) if (!p.down) drawPointerNote(c, p);
     if (S.djHand && S.djHand.alive) drawFilter(c, S.djHand, S.dj);
     if (U.active && U.closing > 0 && U.closer) { const h = U.closer, x = h.show[27], y = h.show[28] - h.palm * 0.9; c.save(); c.strokeStyle = 'rgba(0,0,0,0.7)'; c.lineWidth = 12; c.beginPath(); c.arc(x, y, 30, 0, TAU); c.stroke(); c.strokeStyle = '#fff'; c.lineWidth = 7; c.beginPath(); c.arc(x, y, 30, -Math.PI / 2, -Math.PI / 2 + TAU * U.closing); c.stroke(); c.restore(); strip(c, 'folding', x, y - 50, 16, '#000', '#fff'); }
   };

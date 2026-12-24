@@ -5,6 +5,7 @@
 (function () {
   'use strict';
   const AR = window.AR, E = AR.E;
+  const levels0 = {};
   const pool = [];                      // used tables come back here so that no garbage is created
 
   const A = AR.audio = {
@@ -12,10 +13,17 @@
     clock: { pos: 0, time: 0, playing: false }, levels: new Map(), limiter: 1,
     bpm: 106, mood: 0, recording: false, recStart: 0, onHit: null, onPlay: null,
 
+    /* iPhones treat page sound like a ringtone and mute it with the silent switch. This says it is music. */
+    session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* not supported */ } },
+    /* resume() on iPhones may never answer, so do not wait for it longer than a moment */
+    wake() { return Promise.race([this.ctx.resume().catch(() => {}), new Promise((ok) => setTimeout(ok, 800))]); },
+
     async start() {
-      if (this.ready) { await this.ctx.resume(); return; }
+      if (this.ready) { await this.wake(); return; }
+      this.session('playback');
       const Ctx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new Ctx({ latencyHint: 'interactive' });
+      const awake = this.wake();                               // at once, while the tap still counts as permission to play
       /* The audio thread code is passed as a string: from disk (file://) the browser will not load it as a separate file. */
       const code = '(' + AR.engineModule.toString() + ')();', data = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(code), blob = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
       const [first, second] = location.protocol === 'file:' ? [data, blob] : [blob, data];
@@ -26,7 +34,7 @@
       this.node.connect(this.ctx.destination);
       this.ready = true;
       this.send({ t: 'bpm', v: this.bpm }); this.send({ t: 'mood', v: this.mood });
-      await this.ctx.resume();
+      await awake;
     },
 
     send(m, transfer) { if (this.node) this.node.port.postMessage(m, transfer || []); },
@@ -51,12 +59,17 @@
     },
     latencyMs() { return this.ctx ? ((this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0)) * 1000 : 0; },
 
-    table(wave, harmonics) { return E.buildTable(wave, pool.pop() || new Float32Array(E.TABLE_SIZE), harmonics); },
-    add(o, p) { const table = this.table(o.wave, o.harm); this.send(Object.assign({ t: 'add', id: o.id, kind: o.kind, table }, p), [table.buffer]); },
+    /* Changing the wave should change the timbre, not the volume. So the level is evened out,
+       but only up to a point: a line pulled almost flat still goes quiet. */
+    table(o) {
+      const rms = (w) => { let m = 0, e = 0; for (const v of w) m += v; m /= w.length; for (const v of w) e += (v - m) * (v - m); return Math.sqrt(e / w.length); };
+      const ref = levels0[o.kind] || (levels0[o.kind] = rms(E.defaultWave(o.kind)) || 1), g = Math.max(0.5, Math.min(2, ref / (rms(o.wave) + 1e-6)));
+      return E.buildTable(Float32Array.from(o.wave, (v) => v * g), pool.pop() || new Float32Array(E.TABLE_SIZE));
+    },
+    add(o, p) { const table = this.table(o); this.send(Object.assign({ t: 'add', id: o.id, kind: o.kind, table }, p), [table.buffer]); },
     mute(on) { this.send({ t: 'vol', v: on ? 0 : 0.78 }); },
     sample(o) { const buf = Float32Array.from(o.sample); this.send({ t: 'env', id: o.id, env: Float32Array.from(o.wave) }); this.send({ t: 'sample', id: o.id, buf, base: o.base }, [buf.buffer]); },
-    wave(o) { if (o.kind === 'voice') { this.send({ t: 'env', id: o.id, env: Float32Array.from(o.wave) }); return; } this.table_(o); },
-    table_(o) { const buf = this.table(o.wave, o.harm); this.send({ t: 'table', id: o.id, buf }, [buf.buffer]); },
+    wave(o) { if (o.kind === 'voice') { this.send({ t: 'env', id: o.id, env: Float32Array.from(o.wave) }); return; } const buf = this.table(o); this.send({ t: 'table', id: o.id, buf }, [buf.buffer]); },
     set(id, p) { this.send(Object.assign({ t: 'set', id }, p)); },
     remove(id) { this.send({ t: 'del', id }); this.levels.delete(id); },
     play(on) { this.send({ t: 'play', on }); },
@@ -64,7 +77,6 @@
     setMood(i) { this.mood = (i + E.MOODS.length) % E.MOODS.length; this.send({ t: 'mood', v: this.mood }); },
     dj(v) { this.send({ t: 'dj', v }); },
     focus(id) { this.send({ t: 'focus', id }); },
-    drone(id, on) { this.send({ t: 'drone', id, on }); },
     hit(id, v) { this.send({ t: 'hit', id, v }); },
 
     record(on) {

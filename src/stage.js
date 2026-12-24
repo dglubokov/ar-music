@@ -27,7 +27,7 @@
   };
   AR.ORDER = ['hat', 'pad', 'keys', 'snare', 'bass', 'kick', 'voice'];                // the shelf from top to bottom: from high sounds to low ones
 
-  /* As many hits as fingers shown. Hits are spread over the grid as evenly as possible (Euclidean rhythms). */
+  /* n corners, n hits. Hits are spread over the grid as evenly as possible (Euclidean rhythms). */
   const PATTERN = {
     16: { 1: [0], 2: [0, 8], 3: [0, 6, 12], 4: [0, 4, 8, 12], 5: [0, 3, 6, 9, 12] },
     8:  { 1: [0], 2: [0, 4], 3: [0, 3, 6], 4: [0, 2, 4, 6], 5: [0, 2, 3, 5, 6] },
@@ -39,16 +39,27 @@
     keys: [8, 8, 7, 7, 6, 6, 6, 5, 5, 5, 4, 5, 4, 4, 6, 7].map((x) => x / (E.KEYS_ROWS - 1)),
   };
 
+  /* Chances of a hit at every step for a random rhythm, and how many hits are sensible. */
+  const DICE = {
+    kick:  { p: [1, .02, .12, .16, .6, .02, .3, .2, .62, .04, .38, .1, .5, .05, .22, .12], min: 3, max: 6 },
+    snare: { p: [.02, .04, .1, .08, .96, .04, .06, .22, .04, .2, .1, .06, .96, .06, .14, .2], min: 2, max: 5, v: (c, r) => (c % 8 === 4 ? 1 : 0.25 + 0.3 * r) },
+    hat:   { p: [.7, .35, .92, .4, .7, .35, .92, .45], min: 3, max: 8, v: (c, r) => (c % 4 === 2 ? 1 : 0.25 + 0.45 * r) },
+    bass:  { p: [.96, .05, .15, .5, .1, .08, .6, .1, .45, .1, .45, .25, .2, .08, .45, .12], min: 3, max: 7 },
+    keys:  { p: [.8, .3, .5, .5, .4, .3, .6, .3, .7, .3, .5, .5, .4, .3, .55, .25], min: 5, max: 10 },
+    voice: { p: [.55, .12, .22, .4, .3, .1, .45, .15, .35, .12, .45, .2, .4, .12, .35, .15], min: 2, max: 6 },
+  };
+
   AR.SLOT0 = 0.115; AR.SLOTH = 0.108;                                        // where shapes stand on the shelf, as fractions of the screen height
 
   let nextId = 1;
   class Obj {
     constructor(kind, x, y) {
       const K = E.KINDS[kind];
-      this.id = nextId++; this.kind = kind; this.S = K.S; this.d = K.d; this.info = INFO[kind];
+      this.id = nextId++; this.kind = kind; this.flow = kind === 'pad'; this.S = K.S; this.d = K.d; this.info = INFO[kind];
       this.x = x; this.y = y; this.size = 1; this.rot = INFO[kind].rot * TAU / K.S; this.on = true; this.n = 0;
       this.steps = Array.from({ length: K.S }, (_, i) => ({ on: false, v: kind === 'hat' ? (i % 4 === 2 ? 1 : 0.5) : CONTOUR[kind] ? CONTOUR[kind][i] : 1 }));
-      this.wave = E.defaultWave(kind); this.harm = new Float32Array(24); this.waveEdited = false;
+      this.wave = E.defaultWave(kind); this.waveEdited = false;
+      this.other = null; this.resetSound();
       this.pulse = 0; this.flash = new Float32Array(16); this.grow = 0; this.dim = 0; this.leaving = false; this.note = ''; this.noteT = 0; this.sent = {};
       this.setCount(INFO[kind].n, true);
     }
@@ -57,14 +68,15 @@
     rotSteps() { return ((Math.round(this.rot / this.stepAngle()) % this.S) + this.S) % this.S; }
     /* where on the circle step i */
     angle(i) { return -Math.PI / 2 + i * this.stepAngle() + this.rot; }
-    tonal() { return this.kind === 'bass' || this.kind === 'keys' || this.kind === 'voice'; }
+    /* flow: a continuous sound whose outline is its volume; otherwise separate hits */
+    tonal() { return this.kind === 'bass' || this.kind === 'keys' || (this.kind === 'voice' && !this.flow); }
     rows() { return this.kind === 'bass' ? E.BASS_ROWS : this.kind === 'keys' ? E.KEYS_ROWS : this.kind === 'voice' ? E.VOICE_ROWS : 0; }
     /* how far a corner is from the centre, as a fraction of the radius */
-    reach(v) { return this.kind === 'pad' ? 0.46 + 0.54 * v : this.tonal() ? 0.42 + 0.58 * v : 0.58 + 0.42 * v; }
+    reach(v) { return this.flow ? 0.46 + 0.54 * v : this.tonal() ? 0.42 + 0.58 * v : 0.58 + 0.42 * v; }
 
     setCount(n, quiet) {
       this.n = n;
-      if (this.kind === 'pad') {
+      if (this.flow) {
         const at = n ? PATTERN[this.S][n] : null;
         this.steps.forEach((s, i) => {
           s.on = true; if (!at) { s.v = 1; return; }
@@ -93,7 +105,52 @@
     gain() { return Math.pow(this.size, 1.5); }
     pan() { return clamp((this.x - S.W / 2) / (0.42 * S.W), -1, 1) * 0.85; }
     cut() { return 1 - clamp((this.y - 0.13 * S.H) / (0.72 * S.H), 0, 1); }
-    params() { return { gain: this.gain(), pan: this.pan(), cut: this.cut(), rot: this.rotSteps(), on: this.on ? 1 : 0 }; }
+    params() {
+      const p = { gain: this.gain(), pan: this.pan(), cut: this.cut(), rot: this.rotSteps(), on: this.on ? 1 : 0, echo: this.fx.echo, verb: this.fx.verb, drive: this.fx.drive };
+      if (this.kind === 'voice') Object.assign(p, { a: this.a, b: this.b, pitch: this.pitch, soft: this.soft, flow: this.flow ? 1 : 0 }); return p;
+    }
+
+    /* effects run from 0 to 1; start, end, semitones and softness are for the own recording only */
+    resetSound() {
+      const K = E.KINDS[this.kind], cloud = this.kind === 'voice' && this.flow;
+      this.fx = cloud ? { echo: 0.35, verb: 0.72, drive: 0 } : { echo: Math.sqrt(K.dly / 1.1), verb: Math.sqrt(K.rev / 1.1), drive: 0 };
+      this.a = 0; this.b = 1; this.pitch = 0; this.soft = cloud ? 0.55 : 0.15;
+    }
+
+    /* Own recording: separate hits or a continuous atmosphere. Each mode remembers its own loop and settings. */
+    setFlow(on) {
+      if (this.kind !== 'voice' || this.flow === on) return; const was = this.mode(), to = this.other; this.other = was; this.flow = on;
+      if (to) this.setMode(to); else { const { a, b, pitch } = this; this.resetSound(); Object.assign(this, { a, b, pitch }); this.setCount(0, true); }
+      this.pulse = 1; AR.audio.set(this.id, Object.assign({ steps: this.stepArray() }, this.params()));
+    }
+    mode() { return { steps: this.steps.map((s) => [s.on ? 1 : 0, +s.v.toFixed(3)]), n: this.n, fx: Object.assign({}, this.fx), soft: this.soft }; }
+    setMode(m) { m.steps.forEach((s, i) => { if (this.steps[i]) { this.steps[i].on = !!s[0]; this.steps[i].v = s[1]; } }); this.n = m.n; this.fx = Object.assign({}, m.fx); this.soft = m.soft; }
+
+    /* A random loop that still makes sense: strong beats are likelier than weak ones, a melody walks
+       in small steps and repeats its first half with a new ending. what: rhythm, notes or both. */
+    randomize(what) {
+      const R = Math.random, S0 = this.S, at = (c) => this.steps[(((c - this.rotSteps()) % S0) + S0) % S0], before = this.stepArray().join();
+      for (let tries = 0; tries < 12; tries++) {
+        if (this.flow) {
+          if (R() < 0.45) this.setCount(1 + Math.floor(R() * 5), true);
+          else { const a = [0, 1, 2, 3].map(() => 0.25 + 0.75 * R()); this.steps.forEach((s, i) => { const q = i / S0 * 4, k = Math.floor(q), f = (1 - Math.cos((q - k) * Math.PI)) / 2; s.on = true; s.v = a[k] + (a[(k + 1) % 4] - a[k]) * f; }); this.n = -1; }
+        } else {
+          if (what !== 'notes') {
+            const D = DICE[this.kind]; let on = [];
+            for (let q = 0; q < 40; q++) { on = D.p.map((p) => R() < p); if (this.kind === 'keys' && R() < 0.65) for (let i = 0; i < 6; i++) on[8 + i] = on[i]; const n = on.filter(Boolean).length; if (n >= D.min && n <= D.max) break; }
+            on.forEach((v, c) => { const s = at(c); s.on = v; if (!this.tonal()) s.v = D.v ? D.v(c, R()) : 1; }); this.n = -1;
+          }
+          if (this.tonal() && (what !== 'rhythm')) {
+            const top = this.rows() - 1, cols = []; for (let c = 0; c < S0; c++) if (at(c).on) cols.push(c); let r = this.kind === 'keys' ? 3 + Math.floor(R() * 5) : top / 2;
+            const line = cols.map((c, i) => { if (this.kind === 'bass') return !i || c === 8 ? 0 : [0, 0, 4, 4, 2, 2, 3, 1][Math.floor(R() * 8)]; if (i) r += [-2, -1, -1, 1, 1, 2, r > top / 2 ? -3 : 3][Math.floor(R() * 7)]; return (r = clamp(Math.round(r), 0, top)); });
+            if (this.kind !== 'bass' && cols.length > 4) for (let i = Math.ceil(cols.length / 2), k = 0; i < cols.length - 1; i++, k++) line[i] = line[k];
+            cols.forEach((c, i) => { at(c).v = line[i] / top; });
+          }
+        }
+        if (this.stepArray().join() !== before) break;
+      }
+      this.pulse = 1; this.pushSteps();
+    }
     say(text) { this.note = text; this.noteT = 1.6; }
   }
 
@@ -120,7 +177,15 @@
     create(kind, x, y) {
       const o = new Obj(kind, x, y); this.objects.push(o); this.last = o; AR.audio.add(o, Object.assign({ steps: o.stepArray() }, o.params())); this.emit('create', o); if (kind === 'voice') AR.mic.listen(o); return o;
     },
-    remove(o) { if (o.leaving) return; o.leaving = true; AR.mic.cancel(o); AR.audio.remove(o.id); if (this.last === o) this.last = null; this.emit('remove', o); },
+    remove(o) { if (o.leaving) return; o.leaving = true; AR.mic.cancel(o); AR.audio.remove(o.id); if (this.last === o) this.last = null; if (AR.unfold.o === o) AR.unfold.close(); this.emit('remove', o); },
+    /* Delete on request: the same as remove, but it can be taken back. */
+    discard(o) { if (!o || o.leaving) return; const q = o.ready() ? this.pack(o) : null, name = o.info.name; this.remove(o); if (q) AR.offerUndo(name + ' deleted', () => { this.unpack(q); if (!AR.audio.clock.playing) AR.audio.play(true); }); },
+    /* Random loop for one shape or for all of them. */
+    dice(o, what) {
+      const list = (o ? [o] : this.objects).filter((q) => !q.leaving && q.ready()); if (!list.length) return; const was = list.map((q) => [q, q.steps.map((s) => [s.on, s.v]), q.n]);
+      for (const q of list) q.randomize(what || 'both'); this.emit('random', o);
+      AR.offerUndo(o ? 'New ' + (what === 'notes' ? 'notes' : what === 'rhythm' ? 'rhythm' : 'loop') + ' for ' + o.info.name : 'New loops for everything', () => { for (const [q, st, n] of was) { if (q.leaving) continue; st.forEach((s, i) => { q.steps[i].on = s[0]; q.steps[i].v = s[1]; }); q.n = n; q.pushSteps(); } });
+    },
     clear() { for (const o of this.objects.slice()) this.remove(o); },
     byId(id) { return this.objects.find((o) => o.id === id); },
 
@@ -187,11 +252,11 @@
       if (g.mode === 'string') { if (quick) AR.unfold.start(g.o); return; }
       const o = g.o; if (!o) return;
       if (g.mode === 'rim') {
-        if (quick && !g.axis && !g.done) this.toggleStep(o, p.x0, p.y0); else { this.settle(o); this.emit('transformed', o); } return;
+        if (quick && !g.axis) this.toggleStep(o, p.x0, p.y0); else { this.settle(o); this.emit('transformed', o); } return;
       }
       if (g.mode === 'move') {
         if (g.spawn && quick) { this.autoPlace(o); this.emit('placed', o); return; }
-        if (o.x < this.SHELF && !quick) { this.remove(o); return; }
+        if (o.x < this.SHELF && !quick) { this.discard(o); return; }
         if (quick) { this.toggle(o); return; }
         this.emit(g.spawn ? 'placed' : 'moved', o);
       }
@@ -200,7 +265,7 @@
     settle(o) { const a = o.stepAngle(); o.rotTo = Math.round(o.rot / a) * a; },
     toggle(o) { o.on = !o.on; o.pulse = 1; o.say(o.on ? 'on' : 'off'); this.emit('toggle', o); },
     toggleStep(o, x, y) {
-      if (o.kind === 'pad') return; const a = Math.atan2(y - o.y, x - o.x) + Math.PI / 2 - o.rot, i = ((Math.round(a / o.stepAngle()) % o.S) + o.S) % o.S, s = o.steps[i];
+      if (o.flow) return; const a = Math.atan2(y - o.y, x - o.x) + Math.PI / 2 - o.rot, i = ((Math.round(a / o.stepAngle()) % o.S) + o.S) % o.S, s = o.steps[i];
       s.on = !s.on; if (s.on && !o.tonal()) s.v = 1; o.n = 0; o.flash[i] = 1; o.pushSteps(); o.say(fmt.hits(o.countOn())); this.emit('step', o);
     },
     autoPlace(o) {                                             // a short pinch on the shelf: the shape finds a free spot by itself
@@ -252,7 +317,7 @@
         } else if (g.mode === 'string') { const h = this.handleAt(g.o); if (Math.hypot(p.x - h.x, p.y - h.y) > 0.16 * this.H) { AR.unfold.start(g.o); p.grab = null; } }
       }
       if (this.seed) this.moveSeed();
-      this.fingerCount(now); this.fist(now, dt);
+      this.fist(now, dt);
 
       for (let i = this.objects.length - 1; i >= 0; i--) {
         const o = this.objects[i];
@@ -264,22 +329,6 @@
         const q = o.params(), s = o.sent, m = {}; let any = false;
         for (const k in q) if (s[k] === undefined || Math.abs(s[k] - q[k]) > (k === 'rot' || k === 'on' ? 0 : 0.002)) { m[k] = s[k] = q[k]; any = true; }
         if (any) AR.audio.set(o.id, m);
-      }
-    },
-
-    /* One hand holds the shape, the other shows fingers: change the number of corners.
-       Both hands must be still, otherwise any open palm would trigger five. */
-    fingerCount(now) {
-      this.counting = null; if (AR.unfold.active) return;
-      for (const p of this.pointers) {
-        const g = p.grab; if (!p.down || !g || !(g.mode === 'move' || (g.mode === 'rim' && !g.axis))) continue; const o = g.o;
-        const h = this.pointers.find((q) => q !== p && q.kind === 'hand' && !q.down && q.count > 0); if (!h) { g.done = 0; continue; }
-        if (h.speed > 0.35 || (p.speed || 0) > 0.25) h.calm = now;
-        if (h.count === 5 && h.countSince < p.t0) return;                       // the palm was open before the grab: not a command
-        if (g.done === h.count || (o.n === h.count && !g.done)) return;
-        const since = Math.max(h.countSince, h.calm || 0, p.t0 + 200), k = clamp((now - since) / (h.count === 5 ? 900 : 480), 0, 1); this.counting = { hand: h, o, n: h.count, k };
-        if (k >= 1) { g.done = h.count; p.travel = 1e3; o.setCount(h.count); o.say(o.kind === 'pad' ? 'swells per loop: ' + h.count : fmt.hits(h.count)); this.emit('count', o); }
-        return;
       }
     },
 
@@ -295,28 +344,33 @@
     },
 
     /* ---------------- save and load ---------------- */
-    save() {
-      return { v: 1, bpm: AR.audio.bpm, mood: AR.audio.mood, objects: this.objects.filter((o) => !o.leaving && o.ready()).map((o) => ({ kind: o.kind, x: +(o.x / this.W).toFixed(4), y: +(o.y / this.H).toFixed(4), size: +o.size.toFixed(3), rot: o.rotSteps(), on: o.on, n: o.n, steps: o.steps.map((s) => [s.on ? 1 : 0, +s.v.toFixed(3)]), wave: o.waveEdited ? Array.from(o.wave, (w) => Math.round(w * 1000)) : null, sound: o.sample ? { sr: AR.audio.ctx.sampleRate, base: o.base, pcm: o.packSample() } : undefined })) };
+    pack(o) {
+      const q = { kind: o.kind, x: +(o.x / this.W).toFixed(4), y: +(o.y / this.H).toFixed(4), size: +o.size.toFixed(3), rot: o.rotSteps(), on: o.on, wave: o.waveEdited ? Array.from(o.wave, (w) => Math.round(w * 1000)) : null };
+      Object.assign(q, o.mode()); if (o.sample) Object.assign(q, { a: o.a, b: o.b, pitch: o.pitch, flow: o.flow, other: o.other, sound: { sr: AR.audio.ctx.sampleRate, base: o.base, pcm: o.packSample() } }); return q;
     },
-    load(d) {
-      if (!d || !Array.isArray(d.objects)) return; AR.audio.setBpm(d.bpm || 106); AR.audio.setMood(d.mood || 0);
-      for (const q of d.objects) {
-        if (!INFO[q.kind] || (q.kind === 'voice' && !q.sound)) continue; const o = new Obj(q.kind, q.x * this.W, q.y * this.H); o.size = clamp(q.size || 1, 0.45, 1.75); o.on = q.on !== false; if (q.rot !== undefined) o.rot = q.rot * o.stepAngle();
-        if (q.n !== undefined && !q.steps) o.setCount(q.n, true); if (q.steps) q.steps.forEach((s, i) => { if (o.steps[i]) { o.steps[i].on = !!s[0]; o.steps[i].v = s[1]; } }); if (q.n !== undefined) o.n = q.n;
-        if (q.wave && q.wave.length === E.WAVE_N) { o.wave = Float32Array.from(q.wave, (w) => w / 1000); o.waveEdited = true; }
-        this.objects.push(o); AR.audio.add(o, Object.assign({ steps: o.stepArray() }, o.params())); this.last = o;
-        if (q.sound) {
-          const s = atob(q.sound.pcm), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const a = new Int16Array(u.buffer), k = q.sound.sr / AR.audio.ctx.sampleRate, b = new Float32Array(Math.floor((a.length - 1) / k));
-          for (let i = 0; i < b.length; i++) { const x = i * k, j = Math.floor(x); b[i] = (a[j] + (a[j + 1] - a[j]) * (x - j)) / 32767; } o.setSample(b, q.sound.base);
-        }
+    unpack(q) {
+      if (!INFO[q.kind] || (q.kind === 'voice' && !q.sound)) return null; const o = new Obj(q.kind, q.x * this.W, q.y * this.H); o.size = clamp(q.size || 1, 0.45, 1.75); o.on = q.on !== false; if (q.rot !== undefined) o.rot = q.rot * o.stepAngle();
+      if (q.sound) { o.flow = !!q.flow; o.a = q.a || 0; o.b = q.b || 1; o.pitch = q.pitch || 0; o.other = q.other || null; }
+      if (q.steps) o.setMode({ steps: q.steps, n: q.n === undefined ? -1 : q.n, fx: q.fx || o.fx, soft: q.soft === undefined ? o.soft : q.soft }); else if (q.n !== undefined) o.setCount(q.n, true);
+      if (q.wave && q.wave.length === E.WAVE_N) { o.wave = Float32Array.from(q.wave, (w) => w / 1000); o.waveEdited = true; }
+      this.objects.push(o); AR.audio.add(o, Object.assign({ steps: o.stepArray() }, o.params())); this.last = o;
+      if (q.sound) {
+        const s = atob(q.sound.pcm), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const a = new Int16Array(u.buffer), k = q.sound.sr / AR.audio.ctx.sampleRate, b = new Float32Array(Math.floor((a.length - 1) / k));
+        for (let i = 0; i < b.length; i++) { const x = i * k, j = Math.floor(x); b[i] = (a[j] + (a[j + 1] - a[j]) * (x - j)) / 32767; } o.setSample(b, q.sound.base);
       }
-      this.emit('loaded');
+      return o;
     },
+    save() { return { v: 2, bpm: AR.audio.bpm, mood: AR.audio.mood, objects: this.objects.filter((o) => !o.leaving && o.ready()).map((o) => this.pack(o)) }; },
+    load(d) {
+      if (!d || !Array.isArray(d.objects)) return; AR.audio.setBpm(d.bpm || 106); AR.audio.setMood(d.mood || 0); for (const q of d.objects) this.unpack(q); this.emit('loaded');
+    },
+    /* a whole random track */
+    surprise() { this.load(Object.assign({}, this.EXAMPLE, { bpm: 84 + Math.floor(Math.random() * 45), mood: Math.floor(Math.random() * E.MOODS.length) })); for (const o of this.objects) if (!o.leaving) o.randomize('both'); },
     EXAMPLE: { bpm: 106, mood: 0, objects: [
       { kind: 'kick', x: 0.245, y: 0.60, size: 1.08, n: 4 }, { kind: 'snare', x: 0.43, y: 0.355, size: 0.9, n: 2 }, { kind: 'hat', x: 0.645, y: 0.19, size: 0.72, n: 4 },
       { kind: 'bass', x: 0.51, y: 0.655, size: 0.95, n: 3 }, { kind: 'keys', x: 0.745, y: 0.50, size: 1.02, n: 5 }, { kind: 'pad', x: 0.24, y: 0.235, size: 1.0, n: 0 }] },
   };
   AR.touches = [];                                             // fingers on a touch screen, each one works like a pinch
   AR.Obj = Obj; AR.PATTERN = PATTERN;
-  AR.mouse = { id: 'mouse', kind: 'mouse', alive: false, down: false, x: 0, y: 0, speed: 0, count: 0 };
+  AR.mouse = { id: 'mouse', kind: 'mouse', alive: false, down: false, x: 0, y: 0, speed: 0 };
 })();

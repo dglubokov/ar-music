@@ -345,20 +345,55 @@ function engineModule() {
       }
     }
 
-    class Sampler { /* your own recording */
+    /* Your own recording, one hit at a time. a and b cut the recording, soft makes the start and the end gradual. */
+    class Sampler {
       constructor() { this.active = false; }
-      start(at, rate) { this.active = true; this.at = at; this.rate = rate; this.pos = 1; this.fade = 1; this.cut = false; }
+      start(at, rate, tr) { this.active = true; this.at = at; this.rate = rate; this.t = 0; this.fade = 1; this.cut = false; this.pos = 1 + (tr.sample ? tr.a * tr.sample.length : 0); }
       render(tr, L, R, n) {
-        const B = tr.sample, V = tr.env; if (!B) { this.active = false; return; } const end = B.length - 3, kc = this.kc || (this.kc = decay(0.006)), q = 511 / B.length;
+        const B = tr.sample, V = tr.env; if (!B) { this.active = false; return; }
+        const end = Math.min(B.length - 3, tr.b * B.length), kc = this.kc || (this.kc = decay(0.006)), q = 511 / B.length, s2 = tr.soft * tr.soft;
+        const up = 1 / ((0.001 + 0.45 * s2) * sr), dn = 1 / ((0.004 + 0.60 * s2) * sr * this.rate);
         for (let i = this.at; i < n; i++) {
-          const k = this.pos | 0; if (k >= end) { this.active = false; break; }
+          const k = this.pos | 0; if (this.pos >= end) { this.active = false; break; }
           const f = this.pos - k, a = B[k - 1], b = B[k], c = B[k + 1], d = B[k + 2], u = this.pos * q, j = u | 0;
           const s = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
-          const e = V ? Math.abs(V[j] + (V[j + 1] - V[j]) * (u - j)) : 0.8;
+          const e = V ? V[j] + (V[j + 1] - V[j]) * (u - j) : 0.8, g = Math.min(1, this.t * up, (end - this.pos) * dn);
           if (this.cut) { this.fade *= kc; if (this.fade < 0.001) { this.active = false; break; } }
-          L[i] += s * e * this.fade; this.pos += this.rate;
+          const y = s * e * g * this.fade; L[i] += y; R[i] += y; this.pos += this.rate; this.t++;
         }
         this.at = 0;
+      }
+    }
+
+    /* The same recording as an atmosphere: a cloud of short overlapping pieces (granular synthesis).
+       A sound with a pitch sings the current chord, a knock turns into a texture. soft is the length of a piece. */
+    const HANN = new Float32Array(1025); for (let i = 0; i <= 1024; i++) HANN[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 1024);
+    const NOISY = [1, 0.5, 1, 0.75, 1, 1.5];
+    class Cloud {
+      constructor() { this.g = Array.from({ length: 24 }, () => ({ on: false, at: 0, pos: 0, rate: 1, t: 0, len: 1, l: 0, r: 0 })); this.wait = 0; this.k = 0; }
+      get busy() { for (const g of this.g) if (g.on) return true; return false; }
+      spawn(tr, at, len) {
+        const g = this.g.find((q) => !q.on); if (!g) return; const B = tr.sample, r01 = () => noise() * 0.5 + 0.5;
+        let rate = NOISY[this.k % NOISY.length];
+        if (tr.base !== null) { const ch = E.chordAt(E.tick).pad; let m = ch[this.k % ch.length] - tr.base; while (m > 7) m -= 12; while (m < -7) m += 12; rate = Math.pow(2, m / 12); }
+        this.k++; rate *= Math.pow(2, tr.pitch / 12) * (1 + noise() * 0.003);
+        const lo = 1 + tr.a * B.length, hi = Math.min(B.length - 2, tr.b * B.length), room = Math.max(0, hi - lo - len * rate), pan = 0.5 + noise() * 0.38;
+        g.on = true; g.at = at; g.t = 0; g.pos = lo + r01() * room; g.len = Math.max(64, Math.min(len, (hi - lo) / rate - 2)); g.rate = rate;
+        let e = 1e-9, c = 0; for (let i = 8; i < g.len; i += 16) { const x = B[(g.pos + i * rate) | 0] * HANN[(1024 * i / g.len) | 0]; e += x * x; c++; }   // every piece is brought to the same level, so that the cloud is even
+        const lvl = clamp(0.115 / Math.sqrt(e / c), 0.3, 12); g.l = Math.cos(pan * 1.5708) * lvl; g.r = Math.sin(pan * 1.5708) * lvl;
+      }
+      render(tr, L, R, n, open) {
+        const B = tr.sample, V = tr.env; if (!B) return; const len = (0.05 + 0.40 * tr.soft) * sr, every = Math.min(len, Math.max(400, (tr.b - tr.a) * B.length)) / 5;
+        if (open) { while (this.wait < n) { this.spawn(tr, Math.max(0, this.wait | 0), len); this.wait += every * (1 + noise() * 0.35); } this.wait -= n; } else this.wait = 0;
+        const q = 511 / B.length;
+        for (const g of this.g) {
+          if (!g.on) continue; const w = 1024 / g.len, e = (V ? V[Math.min(511, (g.pos * q) | 0)] : 0.8) * 1.25;
+          for (let i = g.at; i < n; i++) {
+            if (g.t >= g.len) { g.on = false; break; }
+            const k = g.pos | 0, f = g.pos - k, y = (B[k] + (B[k + 1] - B[k]) * f) * HANN[(g.t * w) | 0] * e; L[i] += y * g.l; R[i] += y * g.r; g.pos += g.rate; g.t++;
+          }
+          g.at = 0;
+        }
       }
     }
 
@@ -374,9 +409,11 @@ function engineModule() {
         this.table = null; this.prev = null; this.xf = 1; this.wait = null;
         this.voices = []; const [C, n] = POLY[m.kind]; for (let i = 0; i < n; i++) this.voices.push(new C());
         this.vi = 0; this.L = new Float32Array(BLOCK); this.R = new Float32Array(BLOCK);
-        this.f = new Float64Array(8); this.stereo = m.kind === 'keys' || m.kind === 'pad';
-        this.meter = 0; this.dead = false; this.drone = 0; this.dronePh = 0; this.shape = 1; this.chord = -1; this.air = 0; this.lfo = 0; this.sample = null; this.env = null; this.base = null;
-        this.set(m); this.g = 0; this.pan = this.panT; this.c = this.cT;
+        this.f = new Float64Array(8); this.stereo = m.kind === 'keys' || m.kind === 'pad' || m.kind === 'voice';
+        this.meter = 0; this.dead = false; this.shape = 1; this.chord = -1; this.air = 0; this.lfo = 0; this.sample = null; this.env = null; this.base = null;
+        this.a = 0; this.b = 1; this.soft = 0.15; this.pitch = 0; this.flow = m.kind === 'pad'; this.cloud = m.kind === 'voice' ? new Cloud() : null;
+        this.echoT = this.verbT = this.driveT = 0; this.echo = this.verb = this.drive = 0;
+        this.set(m); this.echo = this.echoT; this.verb = this.verbT; this.drive = this.driveT; this.g = 0; this.pan = this.panT; this.c = this.cT;
       }
       set(m) {
         if (m.steps) this.steps.set(m.steps);
@@ -386,6 +423,11 @@ function engineModule() {
         if (m.cut !== undefined) this.cT = clamp(m.cut, 0, 1);
         if (m.on !== undefined) this.on = m.on ? 1 : 0;
         if (m.table) this.setTable(m.table);
+        /* effects: 0..1 from the page; the send grows as a square, so small values are easy to set */
+        if (m.echo !== undefined) this.echoT = clamp(m.echo, 0, 1); if (m.verb !== undefined) this.verbT = clamp(m.verb, 0, 1); if (m.drive !== undefined) this.driveT = clamp(m.drive, 0, 1);
+        /* own recording */
+        if (m.a !== undefined) this.a = clamp(m.a, 0, 0.98); if (m.b !== undefined) this.b = clamp(m.b, this.a + 0.01, 1);
+        if (m.soft !== undefined) this.soft = clamp(m.soft, 0, 1); if (m.pitch !== undefined) this.pitch = clamp(m.pitch, -24, 24); if (m.flow !== undefined) this.flow = !!m.flow;
       }
       setTable(t) {
         if (!this.table) { this.table = t; return; }
@@ -401,7 +443,7 @@ function engineModule() {
       }
       gapAfter(i) { const S = this.K.S; for (let k = 1; k <= S; k++) if (this.steps[(i + k) % S] >= 0) return k; return S; }
       hit(at, lvl, i, tick) {
-        if (this.kind === 'pad') return;
+        if (this.flow) return;
         if (this.kind === 'bass') {
           const ch = E.chordAt(tick), row = clamp(Math.round(lvl * (BASS_ROWS - 1)), 0, BASS_ROWS - 1);
           const len = Math.min(this.gapAfter(i) * this.K.d * 0.80, 3.4) * E.tickLen();
@@ -411,7 +453,7 @@ function engineModule() {
           this.voice().start(at, 1, mtof(sc[row]));
         } else if (this.kind === 'voice') {
           if (!this.sample) return; for (const v of this.voices) if (v.active) v.cut = true;   // a new hit gently cuts the previous one
-          this.voice().start(at, voiceRate(clamp(Math.round(lvl * (VOICE_ROWS - 1)), 0, VOICE_ROWS - 1), this.base, MOODS[E.mood].scale));
+          this.voice().start(at, voiceRate(clamp(Math.round(lvl * (VOICE_ROWS - 1)), 0, VOICE_ROWS - 1), this.base, MOODS[E.mood].scale) * Math.pow(2, this.pitch / 12), this);
         } else this.voice().start(at, lvl);
         if (this.kind === 'kick' && this.on) { E.duckV = Math.min(1, this.gT * 1.1); E.duckAt = at; }
       }
@@ -496,7 +538,6 @@ function engineModule() {
           case 'space': this.spaceT = clamp(m.v, 0, 2); break;
           case 'vol': this.volT = clamp(m.v, 0, 1.2); break;
           case 'focus': this.focus = m.id == null ? null : m.id; break;
-          case 'drone': { const t = this.find(m.id); if (t) t.droneT = m.on ? 1 : 0; break; }
           case 'hit': { const t = this.find(m.id); if (t) t.hit(0, m.v, 0, this.tick); break; }
           case 'rec': this.rec = m.on ? { l: new Float32Array(8192), r: new Float32Array(8192), n: 0 } : (this.flushRec(true), null); break;
         }
@@ -539,20 +580,18 @@ function engineModule() {
           const t = this.tracks[q], K = t.K, L = t.L, R = t.R; L.fill(0); R.fill(0);
           let any = false;
           for (let v = 0; v < t.voices.length; v++) if (t.voices[v].active) { t.voices[v].render(t, L, R, n); any = true; }
-          /* test tone while hands sculpt the wave */
-          const dt = t.droneT || 0;
-          if (dt || t.drone > 0.0005) {
-            const ch = this.chordAt(this.tick), f = t.kind === 'bass' ? mtof(ch.bass + 12) : mtof(ch.bass + 24), lv = levelFor(f), inc = f / sr;
-            for (let i = 0; i < n; i++) { t.drone += (dt - t.drone) * 0.0012; t.dronePh += inc; if (t.dronePh >= 1) t.dronePh -= 1; const s = osc(t, t.dronePh, lv) * t.drone * 0.42; L[i] += s; R[i] += s; }
-            any = true;
-          }
           if (t.xf < 1) { t.xf = Math.min(1, t.xf + n / (0.014 * sr)); if (t.xf >= 1 && t.wait) { const w = t.wait; t.wait = null; this.recycle(t.prev); t.prev = t.table; t.table = w; t.xf = 0; } }
 
+          if (t.cloud && (t.flow || t.cloud.busy)) { t.cloud.render(t, L, R, n, t.flow && this.playing && !t.dead && t.on === 1); any = true; }
+          t.echo += (t.echoT - t.echo) * 0.1; t.verb += (t.verbT - t.verb) * 0.1; t.drive += (t.driveT - t.drive) * 0.1;
+          if (t.drive > 0.002) {                               // overdrive: louder into the soft clip, the overall level stays about the same
+            const k = 1 + 24 * t.drive * t.drive, q = 0.4 / sat(0.4 * k) * (1 + 0.5 * t.drive); for (let i = 0; i < n; i++) { L[i] = sat(L[i] * k) * q; if (t.stereo) R[i] = sat(R[i] * k) * q; }
+          }
           const focus = this.focus !== null && this.focus !== t.id ? 0.22 : 1;
           const g0 = t.g, gT = t.dead ? 0 : t.gT * t.on * focus; t.g += (gT - t.g) * 0.14; const g1 = t.g;
           t.pan += (t.panT - t.pan) * 0.14; t.c += (t.cT - t.c) * 0.14;
           let shape0 = t.shape, shape1 = 1;
-          if (t.kind === 'pad') { /* shape outline = volume around the circle */
+          if (t.flow) { /* shape outline = volume around the circle */
             const S = K.S, x = ((this.pos / K.d - t.rot) % S + S) % S, i = Math.floor(x), f = x - i, a = Math.max(0, t.steps[i % S]), b = Math.max(0, t.steps[(i + 1) % S]);
             const u = f * f * (3 - 2 * f); shape1 = this.playing ? Math.pow(a + (b - a) * u, 1.6) : 1; shape1 = shape0 + (shape1 - shape0) * 0.22; t.shape = shape1;
           }
@@ -567,7 +606,7 @@ function engineModule() {
           const g = Math.tan(Math.PI * fc / sr), k1 = 1.75, k2 = 0.80, F = t.f;
           const a1 = 1 / (1 + g * (g + k1)), a2 = g * a1, a3 = g * a2, b1 = 1 / (1 + g * (g + k2)), b2 = g * b1, b3 = g * b2;
           const th = (t.pan + 1) * Math.PI / 4, pl = Math.cos(th) * 1.41421356, pr = Math.sin(th) * 1.41421356;
-          const vol = K.vol, sd = K.dly, sv = K.rev; let peak = 0;
+          const far = 1 - 0.45 * Math.max(0, t.verb - 0.6) / 0.4, vol = K.vol, sd = 1.1 * t.echo * t.echo, sv = 1.1 * t.verb * t.verb, dk = t.kind === 'voice' && t.flow ? 0.4 : K.duck; let peak = 0;   // a lot of reverb also moves the sound away
           for (let i = 0; i < n; i++) {
             const m = i / n;
             let x = L[i], v3 = x - F[1], v1 = a1 * F[0] + a2 * v3, v2 = F[1] + a2 * F[0] + a3 * v3; F[0] = 2 * v1 - F[0]; F[1] = 2 * v2 - F[1];
@@ -576,9 +615,9 @@ function engineModule() {
               x = R[i]; v3 = x - F[5]; v1 = a1 * F[4] + a2 * v3; v2 = F[5] + a2 * F[4] + a3 * v3; F[4] = 2 * v1 - F[4]; F[5] = 2 * v2 - F[5];
               x = v2; v3 = x - F[7]; v1 = b1 * F[6] + b2 * v3; v2 = F[7] + b2 * F[6] + b3 * v3; F[6] = 2 * v1 - F[6]; F[7] = 2 * v2 - F[7]; r = v2;
             }
-            const duck = 1 - K.duck * (d0 + (d1 - d0) * m), gg = (g0 + (g1 - g0) * m) * vol * duck * (shape0 + (shape1 - shape0) * m);
+            const duck = 1 - dk * (d0 + (d1 - d0) * m), gg = (g0 + (g1 - g0) * m) * vol * duck * (shape0 + (shape1 - shape0) * m);
             const a = l * gg * pl, b = r * gg * pr;
-            sL[i] += a; sR[i] += b; dL[i] += a * sd; dR[i] += b * sd; vL[i] += a * sv; vR[i] += b * sv;
+            sL[i] += a * far; sR[i] += b * far; dL[i] += a * sd; dR[i] += b * sd; vL[i] += a * sv; vR[i] += b * sv;
             const p = Math.abs(a) + Math.abs(b); if (p > peak) peak = p;
           }
           t.meter = Math.max(peak * 0.5, t.meter * 0.86);

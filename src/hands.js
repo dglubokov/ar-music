@@ -4,7 +4,7 @@
   1. Tracker runs the MediaPipe HandLandmarker model in a separate thread (Web Worker).
      If the thread does not start, it runs on the page. Frames are never sent anywhere.
   2. Hand smooths the points with a One Euro filter and does simple geometry:
-     pinch, fist, number of raised fingers.
+     pinch and fist.
 */
 (function () {
   'use strict';
@@ -65,17 +65,14 @@
     const palm = Math.max(d2(0, 9), 1.6 * d2(5, 17), 1);
     const dz = (p[4 * 3 + 2] - p[8 * 3 + 2]) * 0.3;   // the model estimates depth roughly, so it gets little weight
     const gap = Math.hypot(d2(4, 8), dz) / palm;
-    let up = 0, curled = 0, reachIndex = 1;
+    let curled = 0, reachIndex = 1;
     for (let f = 0; f < 4; f++) {
       const [m, q, t] = TIP[f], b = bend(m, q, t), reach = dw(t, 0) / (dw(q, 0) + 1e-9);
       if (f === 0) reachIndex = reach;
-      if (b < 50 && reach > 1.12) up++;
       if (b > 60 && reach < 1.0) curled++;
     }
-    const thumbOut = dw(4, 17) / (dw(2, 17) + 1e-9), thumbBend = bend(2, 3, 4);
-    const thumb = thumbOut > 1.2 && thumbBend < 42;
     const fist = curled === 4 && dw(4, 5) / (dw(0, 9) + 1e-9) < 0.58;
-    return { palm, gap, count: up + (thumb ? 1 : 0), fist, pinchable: !fist && reachIndex > 0.86 };
+    return { palm, gap, fist, pinchable: !fist && reachIndex > 0.86 };
   }
   AR.features = features;
 
@@ -85,11 +82,11 @@
       this.i = i; this.id = 'hand' + i; this.kind = 'hand'; this.alive = false; this.down = false;
       this.p = new Float32Array(63); this.w = new Float32Array(63); this.lm = new Float32Array(63); this.show = new Float32Array(63);
       this.f = Array.from({ length: 63 }, () => new OneEuro(2.0, 9)); this.fx = new OneEuro(2.0, 11); this.fy = new OneEuro(2.0, 11);
-      this.counts = []; this.kill();
+      this.kill();
     }
     kill() {
       this.alive = false; this.down = false; this.seen = 0; this.born = 0; this.gap = 1; this.near = 0; this.palm = 0; this.n = 0; this.off = 0; this.fist = false; this.fistN = 0; this.fistSince = 0;
-      this.count = 0; this.countSince = 0; this.counts.length = 0; this.x = this.y = this.tx = this.ty = 0; this.speed = 0; this.alpha = 0; this.fresh = true;
+      this.x = this.y = this.tx = this.ty = 0; this.speed = 0; this.alpha = 0; this.fresh = true;
       for (const f of this.f) f.reset(); this.fx.reset(); this.fy.reset();
     }
     update(d, now) {
@@ -115,12 +112,6 @@
       /* fist */
       if (g.fist) this.fistN = Math.min(8, this.fistN + 1); else this.fistN = Math.max(0, this.fistN - 2);
       const fist = this.fist ? this.fistN > 1 : this.fistN >= 5; if (fist && !this.fist) this.fistSince = now; this.fist = fist;
-
-      /* finger count: majority of the last seven frames */
-      this.counts.push(g.fist ? 0 : g.count); if (this.counts.length > 7) this.counts.shift();
-      const tally = [0, 0, 0, 0, 0, 0]; for (const c of this.counts) tally[c]++;
-      let best = 0; for (let c = 1; c < 6; c++) if (tally[c] > tally[best]) best = c;
-      const count = tally[best] >= 4 ? best : 0; if (count !== this.count) { this.count = count; this.countSince = now; }
 
       /* pinch with hysteresis */
       this.seen = now;

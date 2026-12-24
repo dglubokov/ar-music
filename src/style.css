@@ -16,7 +16,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* shelf: the mouse passes through to the canvas, where pinches are caught too */
 #shelf { position: absolute; inset: 0 auto 0 0; width: var(--shelf); pointer-events: none; transition: opacity 0.2s; }
-#shelf button { position: absolute; left: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px; font-size: clamp(14px, 1.14vw, 21px); line-height: 1.1; pointer-events: none; }
+#shelf button { position: absolute; left: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 1px; font-size: clamp(14px, 1.14vw, 21px); line-height: 1.1; white-space: nowrap; pointer-events: none; }
 #shelf canvas { width: 58px; height: 58px; transition: transform 0.12s; }
 #shelf .lit canvas { transform: scale(1.22); }
 #shelf .lit span { background: #fff; color: #000; box-shadow: 0 0 0 3px #fff; }
@@ -41,7 +41,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #rec { top: 58.5%; }
 #rec i { width: 34px; height: 34px; border-radius: 50%; background: var(--red); }
 #rec.on i { border-radius: 0; animation: blink 1s steps(2, jump-none) infinite; }
-#clear { top: 71%; }
+#shuffle { top: 70%; }
+#shuffle b { font-size: 24px; }
+#clear { top: 80%; }
 #clear b { font-size: 19px; background: linear-gradient(90deg, #fff 0 0) 0 100% / calc(var(--k, 0) * 100%) 3px no-repeat; padding-bottom: 4px; }
 #desk .hot, #desk .press { background: #fff; color: #000; box-shadow: 0 0 0 9px #fff; }
 #desk .hot#play i, #desk .press#play i { background: #000; }
@@ -55,7 +57,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #empty p span { background: #000; padding: 3px 12px 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 #empty div { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
 #empty button { pointer-events: auto; background: #fff; color: #000; padding: 13px 20px 14px; font-size: 18px; }
-#empty button.hot, #empty button:hover { background: #000; color: #fff; }
+#empty button.hot, #empty button:hover:not(.touch *) { background: #000; color: #fff; }
 
 /* unfolded view */
 #fold { position: absolute; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.2s; }
@@ -63,24 +65,52 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .unfolded #shelf, .unfolded #desk, .unfolded #corner { opacity: 0; visibility: hidden; }
 #fold button { pointer-events: auto; }
 #fold-name { position: absolute; left: 14.5%; top: 2.2%; font-size: 30px; font-weight: 700; line-height: 1; border-bottom: 5px solid var(--c, #fff); padding-bottom: 3px; text-shadow: 0 0 12px #000; }
-#fold-close { position: absolute; right: 2.2%; top: 1.6%; background: #fff; color: #000; font-size: 20px; font-weight: 600; padding: 10px 22px 11px; }
-#fold-close.hot, #fold-close:hover { background: #000; color: #fff; }
+#fold-top { position: absolute; right: 1.4%; top: 1.1%; display: flex; gap: 14px; }
+#fold-top button { background: #000; font-size: 19px; font-weight: 600; padding: 9px 20px 11px; }
+#fold-top #fold-close, #fold-top .hot, #fold-top button:hover:not(.touch *) { background: #fff; color: #000; }
+#fold-top #fold-close.hot, #fold-top #fold-close:hover:not(.touch *) { background: #000; color: #fff; }
+
+/* random loop, on the white band */
+#dice { position: absolute; left: 0; width: 14.5%; top: 58%; height: 25%; display: grid; grid-auto-rows: 1fr; gap: 6px; padding: 0 14px; color: #000; }
+#dice button { font-size: 17px; line-height: 1.15; font-weight: 600; border: 2px solid #000; }
+#dice .hot, #dice button:hover:not(.touch *) { background: #000; color: #fff; }
+#dice .notes { display: none; }
+.tonal #dice .notes { display: block; }
+
+/* sound settings on the right */
+#set { position: absolute; left: 87.2%; right: 1.4%; top: 10.5%; height: 72%; display: flex; flex-direction: column; justify-content: space-evenly; }
+#set .own { display: none; }
+.own #set .own { display: grid; }
+.knob { display: grid; grid-template-columns: 1fr auto; align-items: baseline; row-gap: 7px; padding: 8px 8px 11px; font-size: 17px; line-height: 1.1; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+.knob b { font-weight: 400; font-variant-numeric: tabular-nums; }
+.knob i { grid-column: 1 / 3; height: 12px; background: linear-gradient(#fff 0 0) 0 0 / calc(var(--v, 0) * 100%) 100% no-repeat, rgba(255,255,255,0.28); }
+.knob[data-key=pitch] i { background: linear-gradient(#fff 0 0) calc(var(--v, 0) * 100%) 0 / 12px 100% no-repeat, linear-gradient(#fff 0 0) 50% 0 / 2px 100% no-repeat, rgba(255,255,255,0.28); }
+.knob.hot, .knob.press, .knob:hover:not(.touch *) { background: #fff; color: #000; }
+.knob.hot i, .knob.press i, .knob:hover:not(.touch *) i { filter: invert(1); }
+.pair { grid-template-columns: 1fr 1fr; margin: 0 8px; border: 2px solid #fff; }
+.pair button { height: 46px; font-size: 18px; font-weight: 600; }
+.pair .now, .pair .hot, .pair button:hover:not(.touch *) { background: #fff; color: #000; }
 #shapes { position: absolute; left: 0; width: 14.5%; top: 11.5%; height: 40%; display: grid; grid-template-rows: repeat(6, 1fr); justify-items: center; }
 #shapes button { width: 84px; display: grid; place-items: center; font-size: 16px; }
 #shapes canvas { width: 60px; height: 34px; }
-#shapes .hot, #shapes button:hover { background: #fff; color: #000; }
-#shapes .hot canvas, #shapes button:hover canvas { filter: invert(1); }
+#shapes .hot, #shapes button:hover:not(.touch *) { background: #fff; color: #000; }
+#shapes .hot canvas, #shapes button:hover:not(.touch *) canvas { filter: invert(1); }
 
 #shapes .own { display: none; }
 .own #shapes .own { display: grid; }
 .own #shapes button:has(canvas) { display: none; }
 
-/* touch screen: the number of corners, instead of fingers in front of the camera */
-#corners { position: absolute; left: 50%; top: 1.6%; transform: translateX(-50%); display: flex; align-items: center; background: #000; font-size: 18px; }
-#corners span { padding: 0 6px 0 14px; font-size: 15px; font-weight: 400; }
-#corners button { min-width: 44px; height: 44px; font-weight: 600; }
-#corners .now { background: #fff; color: #000; }
-.unfolded #corners { display: none; }
+/* the bar of the selected shape */
+#tools { position: absolute; left: 50%; top: 1.1%; transform: translateX(-50%); display: flex; align-items: center; background: #000; font-size: 18px; white-space: nowrap; }
+#tools b { margin: 0 6px 0 16px; font-weight: 700; line-height: 1.15; border-bottom: 4px solid #fff; }
+#tools span { padding: 0 4px 0 12px; font-size: 15px; font-weight: 400; }
+#tools button { min-width: 48px; height: 52px; font-weight: 600; }
+#tools button:not([data-act^="n:"]) { padding: 0 15px 2px; }
+#tools button[data-act=dice] { margin-left: 8px; }
+#tools .now { background: #fff; color: #000; }
+#tools .hot, #tools button:hover:not(.touch *) { background: #fff; color: #000; box-shadow: inset 0 0 0 3px #000; }
+#tools.wait span, #tools.wait button:not([data-act=delete]) { display: none; }
+.unfolded #tools { display: none; }
 
 /* a phone held upright */
 #turn { position: absolute; inset: 0; display: none; place-content: center; justify-items: center; gap: 14px; padding: 30px; text-align: center; background: #000; z-index: 5; }
@@ -91,20 +121,26 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 @media (orientation: portrait) and (pointer: coarse) and (max-width: 700px) { #turn { display: grid; } }
 
 /* hint */
+/* The buttons stand above the strip: a hand near the bottom edge leaves the camera picture. */
 #hint { position: absolute; left: 50%; bottom: 1.6%; transform: translateX(-50%); width: min(900px, 62vw); display: grid; grid-template-columns: 172px 1fr auto; align-items: center; gap: 18px; padding: 6px 18px 6px 8px; background: #fff; color: #000; pointer-events: none; }
 #hint canvas { width: 172px; height: 104px; }
 #hint p { font-size: clamp(17px, 1.38vw, 25px); line-height: 1.24; text-wrap: pretty; }
-#hint div { display: grid; justify-items: end; gap: 8px; }
 #hint output { font-size: 14px; font-weight: 400; white-space: nowrap; }
-#hint button { pointer-events: auto; font-weight: 600; font-size: 17px; border-bottom: 3px solid #000; }
-#hint button.hot, #hint button:hover { background: #000; color: #fff; box-shadow: 0 0 0 7px #000; }
+#hint div { position: absolute; right: 0; bottom: 100%; display: flex; gap: 2px; }
+#hint button { pointer-events: auto; min-width: 58px; height: 52px; padding: 0 18px 2px; display: grid; place-items: center; background: #000; color: #fff; font-weight: 600; font-size: 18px; }
+#hint button.hot, #hint button:hover:not(.touch *) { background: #fff; color: #000; }
 #hint.ok { background: #000; color: #fff; }
 #hint.ok p { font-size: 27px; font-weight: 700; }
 .unfolded #hint { bottom: 0.8%; }
+.unfolded #hint div { bottom: auto; top: 0; right: auto; left: 100%; }
 
 #corner { position: absolute; right: 28px; bottom: 2.6%; display: grid; justify-items: end; gap: 5px; font-size: 14px; }
-#corner button:hover, #corner .hot { background: #fff; color: #000; box-shadow: 0 0 0 4px #fff; }
-#toast { position: absolute; left: 50%; top: 2.4%; transform: translateX(-50%); max-width: 70vw; background: #000; padding: 10px 18px 11px; font-size: 17px; text-align: center; }
+#corner button:hover:not(.touch *), #corner .hot { background: #fff; color: #000; box-shadow: 0 0 0 4px #fff; }
+#toast { position: absolute; left: 50%; top: calc(1.4% + 64px); transform: translateX(-50%); max-width: 70vw; display: flex; align-items: stretch; background: #000; font-size: 17px; text-align: center; pointer-events: none; }
+#toast span { padding: 10px 18px 11px; }
+#toast button { pointer-events: auto; min-width: 84px; min-height: 48px; background: #fff; color: #000; font-weight: 700; font-size: 18px; border: 2px solid #000; }
+#toast .hot, #toast button:hover:not(.touch *) { background: #000; color: #fff; border-color: #fff; }
+.unfolded #toast { top: 1.1%; }
 #debug { position: absolute; left: calc(var(--shelf) + 14px); top: 14px; display: none; background: rgba(0,0,0,0.75); padding: 10px 14px; font: 400 14px/1.4 Jost, sans-serif; }
 .debug #debug { display: block; }
 
@@ -117,10 +153,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #intro-text > p:first-of-type { font-size: clamp(20px, 2vw, 32px); line-height: 1.16; margin: 1.15em 0 1.35em; max-width: 17em; text-wrap: balance; }
 #intro-text div { display: grid; justify-items: start; gap: 18px; }
 #go-cam { background: var(--red); color: #fff; font-weight: 600; font-size: clamp(19px, 1.7vw, 26px); padding: 0.62em 1.15em 0.68em; }
-#go-cam:hover { background: #000; }
+#go-cam:hover:not(.touch *) { background: #000; }
 #go-cam:disabled { background: #000; cursor: progress; }
 #go-mouse { font-size: 18px; border-bottom: 2px solid #000; }
-#go-mouse:hover { background: #000; color: #fff; }
+#go-mouse:hover:not(.touch *) { background: #000; color: #fff; }
 #intro :focus-visible { outline-color: #000; }
 #intro-msg { margin-top: 1.9em; font-size: 16px; font-weight: 400; max-width: 27em; }
 
@@ -140,12 +176,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   #corner { right: 12px; font-size: 11px; gap: 2px; bottom: 1.5%; }
   #empty p { font-size: 18px; margin-bottom: 9px; } #empty button { font-size: 14px; padding: 8px 14px 9px; } #empty { top: 44%; }
   #hint { grid-template-columns: 1fr auto; width: min(560px, 62vw); padding: 5px 12px 6px; gap: 12px; bottom: 1.2%; }
-  #hint canvas { display: none; } #hint p { font-size: 13px; line-height: 1.2; } #hint.ok p { font-size: 17px; } #hint output { font-size: 11px; } #hint button { font-size: 13px; border-bottom-width: 2px; } #hint div { gap: 2px; }
+  #hint canvas { display: none; } #hint p { font-size: 13px; line-height: 1.2; } #hint.ok p { font-size: 17px; } #hint output { font-size: 11px; } #hint button { font-size: 13px; height: 34px; min-width: 44px; padding: 0 12px 1px; } #hint svg { width: 17px; height: 17px; }
   #fold-name { font-size: 17px; border-bottom-width: 3px; padding-bottom: 1px; top: 1.6%; left: 10px; }
-  #fold-close { font-size: 14px; padding: 5px 14px 6px; }
+  #fold-top { gap: 8px; } #fold-top button { font-size: 14px; padding: 4px 13px 6px; }
   #shapes { grid-template: repeat(3, 1fr) / repeat(2, 1fr); gap: 2px; padding: 0 4px; } #shapes button { width: 100%; font-size: 11px; line-height: 1.05; } #shapes canvas { width: 42px; height: 24px; }
-  #corners { font-size: 15px; } #corners button { min-width: 38px; height: 32px; } #corners span { font-size: 12px; padding-left: 10px; }
-  #toast { font-size: 13px; padding: 6px 12px 7px; } #debug { font-size: 11px; }
+  #tools { font-size: 14px; } #tools button { min-width: 34px; height: 32px; } #tools button:not([data-act^="n:"]) { padding: 0 9px 1px; } #tools b { font-size: 13px; margin: 0 2px 0 9px; border-bottom-width: 2px; } #tools span { display: none; }
+  #toast { font-size: 13px; top: calc(1.4% + 37px); } #toast span { padding: 6px 12px 7px; } #toast button { min-width: 60px; min-height: 32px; font-size: 14px; }
+  #shuffle b { font-size: 15px; }
+  #dice { gap: 4px; padding: 0 6px; } #dice button { font-size: 12px; border-width: 1.5px; }
+  .knob { font-size: 12px; padding: 3px 4px 5px; row-gap: 3px; } .knob i { height: 8px; } .pair { margin: 0 4px; border-width: 1.5px; } .pair button { height: 27px; font-size: 13px; } #debug { font-size: 11px; }
   #intro h1 { font-size: 46px; white-space: nowrap; line-height: 1; } #intro-text > p:first-of-type { font-size: 16px; margin: 0.6em 0 0.9em; } #intro-text div { gap: 11px; } #go-cam { font-size: 17px; } #go-mouse { font-size: 15px; } #intro-msg { font-size: 12px; margin-top: 1em; }
 }
 @media (orientation: portrait) and (max-width: 700px) { #intro h1 { font-size: 64px; } #intro-text { top: 71%; } }

@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: blob: data: 'unsafe-inline' 'unsafe-eval'; connect-src blob: data:; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 30 16 16 30 2 16z' fill='%23F03A2E'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="vendor/jost.css">
-<link rel="stylesheet" href="src/style.css?v=2">
+<link rel="stylesheet" href="src/style.css?v=4">
 </head>
 <body>
 
@@ -24,12 +24,13 @@
     <div id="tempo" data-act="tempo" data-kind="drag" role="slider" tabindex="0" aria-label="Tempo, beats per minute" aria-valuemin="60" aria-valuemax="170" aria-valuenow="106"><div><i></i><b>106</b></div><span>tempo</span></div>
     <button id="mood" data-act="mood"><b>Night</b><span>harmony</span></button>
     <button id="rec" data-act="rec" aria-label="Record to a file"><i></i><span>record</span></button>
+    <button id="shuffle" data-act="shuffle"><b>Shuffle</b><span>all loops</span></button>
     <button id="clear" data-act="clear" data-kind="hold"><b>Remove all</b><span>hold</span></button>
   </aside>
 
   <section id="empty" hidden>
     <p><span>The stage is empty. Pull a shape from the shelf on the left.</span></p>
-    <div><button data-act="example">Load a ready example</button><button id="restore" data-act="restore" hidden>Restore the last scene</button></div>
+    <div><button data-act="example">Load a ready example</button><button data-act="surprise">Make a random track</button><button id="restore" data-act="restore" hidden>Restore the last scene</button></div>
   </section>
 
   <section id="fold" aria-label="Unfolded view">
@@ -44,22 +45,33 @@
       <button data-act="shape:smooth">Smooth</button>
       <button data-act="shape:reset">Reset</button>
     </div>
-    <button id="fold-close" data-act="fold">Fold</button>
+    <div id="dice"><button data-act="dice:rhythm">Random rhythm</button><button data-act="dice:notes" class="notes">Random notes</button></div>
+    <div id="set" aria-label="Sound settings">
+      <div class="own pair"><button data-act="mode:hits">Hits</button><button data-act="mode:pad">Pad</button></div>
+      <div class="own knob" data-act="knob" data-kind="slide" data-key="pitch" role="slider" tabindex="0" aria-label="Pitch"><span>Pitch</span><b></b><i></i></div>
+      <div class="own knob" data-act="knob" data-kind="slide" data-key="soft" role="slider" tabindex="0" aria-label="Softness"><span>Softness</span><b></b><i></i></div>
+      <div class="knob" data-act="knob" data-kind="slide" data-key="echo" role="slider" tabindex="0" aria-label="Echo"><span>Echo</span><b></b><i></i></div>
+      <div class="knob" data-act="knob" data-kind="slide" data-key="verb" role="slider" tabindex="0" aria-label="Reverb"><span>Reverb</span><b></b><i></i></div>
+      <div class="knob" data-act="knob" data-kind="slide" data-key="drive" role="slider" tabindex="0" aria-label="Drive"><span>Drive</span><b></b><i></i></div>
+      <div class="knob" data-act="knob" data-kind="slide" data-key="grip" role="slider" tabindex="0" aria-label="Pull width"><span>Pull width</span><b></b><i></i></div>
+    </div>
+    <div id="fold-top"><button data-act="delete">Delete</button><button id="fold-close" data-act="fold">Fold</button></div>
   </section>
 
   <section id="hint" hidden aria-live="polite">
     <canvas></canvas>
     <p></p>
-    <div><output></output><button data-act="hint-next">Next</button></div>
+    <output></output>
+    <div><button data-act="hint-next">Next</button><button data-act="hint-close" aria-label="Close the hints"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3.4"><path d="M4 4 20 20M20 4 4 20"/></svg></button></div>
   </section>
 
-  <div id="corners" hidden><span>Corners</span><button data-act="n:1">1</button><button data-act="n:2">2</button><button data-act="n:3">3</button><button data-act="n:4">4</button><button data-act="n:5">5</button></div>
+  <div id="tools" hidden aria-label="Selected shape"><b></b><span>corners</span><button data-act="n:1">1</button><button data-act="n:2">2</button><button data-act="n:3">3</button><button data-act="n:4">4</button><button data-act="n:5">5</button><button data-act="dice">Random</button><button data-act="open">Edit</button><button data-act="delete">Delete</button></div>
   <div id="corner">
     <button data-act="help">Hints</button>
     <button data-act="veil">Hide video</button>
     <button data-act="full">Full screen</button>
   </div>
-  <div id="toast" hidden role="status"></div>
+  <div id="toast" hidden role="status"><span></span><button data-act="undo" hidden>Undo</button></div>
   <pre id="debug"></pre>
   <div id="turn" role="status"><i></i><b>Turn your phone sideways</b><span>The shapes need room. If the screen does not turn, switch off the rotation lock.</span></div>
 </main>
@@ -80,15 +92,15 @@
 <script src="vendor/hands-code.js"></script>
 <script src="vendor/hands-wasm.js"></script>
 <script src="vendor/hands-model.js"></script>
-<script src="src/engine.js?v=2"></script>
-<script src="src/audio.js?v=2"></script>
-<script src="src/poses.js?v=2"></script>
-<script src="src/hands.js?v=2"></script>
-<script src="src/stage.js?v=2"></script>
-<script src="src/mic.js?v=2"></script>
-<script src="src/unfold.js?v=2"></script>
-<script src="src/draw.js?v=2"></script>
-<script src="src/hints.js?v=2"></script>
-<script src="src/main.js?v=2"></script>
+<script src="src/engine.js?v=4"></script>
+<script src="src/audio.js?v=4"></script>
+<script src="src/poses.js?v=4"></script>
+<script src="src/hands.js?v=4"></script>
+<script src="src/stage.js?v=4"></script>
+<script src="src/mic.js?v=4"></script>
+<script src="src/unfold.js?v=4"></script>
+<script src="src/draw.js?v=4"></script>
+<script src="src/hints.js?v=4"></script>
+<script src="src/main.js?v=4"></script>
 </body>
 </html>

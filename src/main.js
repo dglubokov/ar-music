@@ -17,18 +17,37 @@
     play: () => A.play(!A.clock.playing),
     mood: () => { A.setMood(A.mood + 1); sync(); },
     rec: () => { A.record(!A.recording); sync(); },
-    clear: () => S.clear(),
+    clear: () => { const was = S.save(); S.clear(); if (was.objects.length) AR.offerUndo('Everything removed', () => S.load(was)); },
+    delete: () => S.discard(U.active ? U.o : S.last),
+    dice: (what) => { const o = U.active ? U.o : S.last; if (o) S.dice(o, what); },
+    shuffle: () => S.dice(null), surprise: () => { S.surprise(); sync(); },
+    open: () => { const o = S.last; if (o && !o.leaving && !U.active) { o.on = true; U.start(o); } },
+    mode: (m) => { if (U.o) { U.o.setFlow(m === 'pad'); U.mode(); } },
+    undo: () => { const f = undo; undo = null; hush(); if (f) f(); },
     example: () => { S.load(S.EXAMPLE); sync(); },
     restore: () => { S.load(store.get()); sync(); },
     fold: () => U.close(),
-    n: (k) => { const o = S.last; if (!o || o.leaving) return; o.setCount(+k); o.say(o.kind === 'pad' ? 'swells per loop: ' + k : AR.fmt.hits(+k)); S.emit('count', o); },
+    n: (k) => { const o = S.last; if (!o || o.leaving) return; o.setCount(+k); o.say(o.flow ? 'swells per loop: ' + k : AR.fmt.hits(+k)); S.emit('count', o); },
     rerec: () => { if (U.o && U.o.kind === 'voice') AR.mic.listen(U.o); },
-    'hint-next': () => AR.hints.next(),
+    'hint-next': () => AR.hints.next(), 'hint-close': () => { AR.hints.stop(); ui.dirty(); },
     help: () => { if (AR.hints.on) AR.hints.stop(); else AR.hints.start(!AR.camOn); ui.dirty(); },
     full: () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); },
     veil: () => { document.body.classList.toggle('veil'); },
     cam: () => boot(true), mouse: () => boot(false),
   };
+  /* Sliders of the unfolded view. Every value runs from 0 to 1. */
+  const pc = (v) => Math.round(v * 100) + '%', fx = (k) => ({ get: (o) => o.fx[k], set: (o, v) => { o.fx[k] = v; }, text: pc });
+  const KNOBS = {
+    echo: fx('echo'), verb: fx('verb'), drive: fx('drive'),
+    soft: { get: (o) => o.soft, set: (o, v) => { o.soft = v; }, text: pc },
+    pitch: { get: (o) => (o.pitch + 12) / 24, set: (o, v) => { o.pitch = Math.round(v * 24 - 12); }, text: (v) => { const n = Math.round(v * 24 - 12); return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }, step: 1 / 24 },
+    grip: { get: () => U.grip, set: (o, v) => { U.grip = v; }, text: pc },
+  };
+  const knobs = [...document.querySelectorAll('.knob')], shown = new Map();
+  function turn(el, v) { const K = KNOBS[el.dataset.key]; if (!U.o) return; const was = K.get(U.o); K.set(U.o, clamp(v, 0, 1)); if (K.get(U.o) !== was) { dirty = true; S.emit('tuned', U.o); } }
+  function showKnobs() { if (!U.o) return; for (const el of knobs) { const K = KNOBS[el.dataset.key], v = K.get(U.o), t = K.text(v), key = t + v.toFixed(3); if (shown.get(el) === key) continue; shown.set(el, key); el.lastElementChild.previousElementSibling.textContent = t; el.style.setProperty('--v', v.toFixed(3)); el.setAttribute('aria-valuenow', Math.round(v * 100)); el.setAttribute('aria-valuetext', t); } }
+  for (const el of knobs) { el.setAttribute('aria-valuemin', 0); el.setAttribute('aria-valuemax', 100); el.addEventListener('keydown', (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (!d || !U.o) return; const K = KNOBS[el.dataset.key]; turn(el, K.get(U.o) + d * (K.step || 0.05)); e.preventDefault(); e.stopPropagation(); }); }
+
   let rects = [], rectsAt = 0;
   const ui = AR.ui = {
     dirty() { rectsAt = 0; },
@@ -42,16 +61,18 @@
       const kind = el.dataset.kind || 'tap'; el.classList.add('press');
       if (kind === 'tap') run(el.dataset.act);
       else if (kind === 'drag') { p.bpm0 = A.bpm; p.by = p.y; }
+      else if (kind === 'slide') { p.v0 = U.o ? KNOBS[el.dataset.key].get(U.o) : 0; p.sx = p.x; p.sy = p.y; }
       else if (kind === 'hold') { p.hold0 = performance.now(); el.style.setProperty('--k', 0); }
     },
     drag(el, p) {
       const kind = el.dataset.kind;
+      if (kind === 'slide') { const r = el.lastElementChild.getBoundingClientRect(); turn(el, p.kind === 'hand' ? p.v0 + (p.x - p.sx + p.sy - p.y) / (r.width * 1.3) : (p.x - r.left) / r.width); return; }      // the mouse points at a value, a hand moves it: right or up is more
       if (kind === 'drag') { const v = Math.round(p.bpm0 + (p.by - p.y) / 5); if (v !== A.bpm) { A.setBpm(v); sync(); } }
       else if (kind === 'hold' && p.hold0) { const k = (performance.now() - p.hold0) / 800; el.style.setProperty('--k', clamp(k, 0, 1)); if (k >= 1) { p.hold0 = 0; run(el.dataset.act); el.style.setProperty('--k', 0); } }
     },
     end(el) { el.classList.remove('press'); if (el.dataset.kind === 'hold') el.style.setProperty('--k', 0); },
     shelfAt(x, y) { if (x > S.SHELF || !document.body.classList.contains('live')) return null; const f = (y / S.H - AR.SLOT0) / AR.SLOTH, i = Math.round(f); return i >= 0 && i < AR.ORDER.length && Math.abs(f - i) < 0.5 ? AR.ORDER[i] : null; },
-    setMode(m, o) { document.body.classList.toggle('unfolded', m === 'unfold'); document.body.classList.toggle('own', !!o && o.kind === 'voice'); if (o) { $('#fold-name').textContent = o.info.name; $('#fold').style.setProperty('--c', o.info.color); } this.dirty(); },
+    setMode(m, o) { document.body.classList.toggle('unfolded', m === 'unfold'); document.body.classList.toggle('own', !!o && o.kind === 'voice'); U.mode(); if (o) { $('#fold-name').textContent = o.info.name; $('#fold').style.setProperty('--c', o.info.color); } this.dirty(); },
   };
   function run(act) { const [name, arg] = act.split(':'); if (name === 'shape') U.shape(arg); else if (ACTS[name]) ACTS[name](arg); ui.dirty(); }
   document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.dataset.kind) { run(el.dataset.act); if (e.detail) el.blur(); } });
@@ -66,7 +87,7 @@
   const at = (e) => { M.x = e.clientX; M.y = e.clientY; M.alive = true; };
   /* Touch screen: every finger is a pinch of its own, two fingers on a shape stretch and turn it. */
   const fingers = new Map(), isTouch = (e) => e.pointerType === 'touch';
-  cv.addEventListener('pointerdown', (e) => { if (!isTouch(e)) return; const p = { id: 'touch' + e.pointerId, kind: 'touch', alive: true, down: true, x: e.clientX, y: e.clientY, speed: 0, count: 0 }; cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, p); AR.touches.push(p); S.pointers.push(p); S.down(p, performance.now()); });
+  cv.addEventListener('pointerdown', (e) => { if (!isTouch(e)) return; const p = { id: 'touch' + e.pointerId, kind: 'touch', alive: true, down: true, x: e.clientX, y: e.clientY, speed: 0 }; cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, p); AR.touches.push(p); S.pointers.push(p); S.down(p, performance.now()); });
   cv.addEventListener('pointermove', (e) => { const p = fingers.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; } });
   for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, (e) => { const p = fingers.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; p.travel = Math.max(p.travel || 0, Math.hypot(p.x - p.x0, p.y - p.y0)); p.down = false; S.up(p, performance.now()); fingers.delete(e.pointerId); AR.touches.splice(AR.touches.indexOf(p), 1); });
   cv.addEventListener('pointermove', (e) => { if (!isTouch(e)) at(e); }); cv.addEventListener('pointerleave', () => { if (!M.down) M.alive = false; });
@@ -77,13 +98,14 @@
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
 
   addEventListener('keydown', (e) => {
+    if (undo && (e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey) { ACTS.undo(); e.preventDefault(); return; }
     if (!document.body.classList.contains('live') || e.metaKey || e.ctrlKey) return;
     if (e.target.closest && e.target.closest('button,[tabindex]') && (e.key === 'Enter' || e.key === ' ')) return;
     const o = S.last && !S.last.leaving ? S.last : null, k = e.key.toLowerCase(), c = e.code; let used = true;
-    if (k === ' ') ACTS.play(); else if (k === 'escape') U.close(); else if (c === 'KeyR') ACTS.rec(); else if (c === 'KeyF') ACTS.full(); else if (c === 'KeyD') document.body.classList.toggle('debug'); else if (c === 'KeyB') ACTS.veil(); else if (c === 'KeyH') ACTS.help();
+    if (k === ' ') ACTS.play(); else if (k === 'escape') U.close(); else if (c === 'KeyR') ACTS.rec(); else if (c === 'KeyF') ACTS.full(); else if (c === 'KeyD') document.body.classList.toggle('debug'); else if (c === 'KeyB') ACTS.veil(); else if (c === 'KeyH') ACTS.help(); else if (undo && c === 'KeyZ') ACTS.undo();
     else if (o && k >= '1' && k <= '5') { o.setCount(+k); o.say(AR.fmt.hits(+k)); S.emit('count', o); }
     else if (o && (k === 'enter' || c === 'KeyW')) { if (U.active) U.close(); else U.start(o); }
-    else if (o && (k === 'delete' || k === 'backspace')) S.remove(o); else if (o && c === 'KeyM') S.toggle(o);
+    else if (o && (k === 'delete' || k === 'backspace')) S.discard(o); else if (o && c === 'KeyG') S.dice(o, 'both'); else if (o && c === 'KeyM') S.toggle(o);
     else if (o && (k === 'arrowup' || k === 'arrowdown')) { o.size = clamp(o.size * (k === 'arrowup' ? 1.06 : 0.94), 0.45, 1.75); o.say('volume ' + AR.fmt.db(o.gain())); S.emit('transformed', o); }
     else if (o && (k === 'arrowleft' || k === 'arrowright')) { o.rotTo = (Math.round((o.rotTo !== undefined ? o.rotTo : o.rot) / o.stepAngle()) + (k === 'arrowright' ? 1 : -1)) * o.stepAngle(); o.say(AR.fmt.shift(o)); S.emit('transformed', o); }
     else used = false; if (used) e.preventDefault();
@@ -117,8 +139,11 @@
   addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 350));   // iPhones report the new size late
   cam.addEventListener('resize', resize); cam.addEventListener('loadedmetadata', resize);
 
-  let toastT = 0; const toast = AR.report = (t, ms) => { const el = $('#toast'); el.textContent = t; el.hidden = false; toastT = performance.now() + (ms || 7000); };
-  A.onHit = (id, i) => { const o = S.byId(id); if (o) { o.flash[i] = 1; o.pulse = o.kind === 'pad' ? 0 : 1; } };
+  let toastT = 0, undo = null; const note = $('#toast'), hush = () => { toastT = 0; note.hidden = true; ui.dirty(); };
+  const toast = AR.report = (t, ms) => { note.firstElementChild.textContent = t; note.lastElementChild.hidden = true; note.hidden = false; toastT = performance.now() + (ms || 7000); ui.dirty(); };
+  /* Anything that destroys work can be taken back for a few seconds, by hand too. */
+  AR.offerUndo = (t, f) => { toast(t, 8000); undo = f; note.lastElementChild.hidden = false; };
+  A.onHit = (id, i) => { const o = S.byId(id); if (o) { o.flash[i] = 1; o.pulse = o.flow ? 0 : 1; } };
   A.onPlay = sync;
   A.onSaved = (f) => toast('Recorded ' + AR.fmt.n(f.seconds, 1) + ' s. File ' + f.name + ' is in your downloads folder.');
   S.onEvent = (n, d) => { AR.hints.event(n, d); if (n !== 'pinch') dirty = true; if (n === 'remove' && !S.objects.some((o) => !o.leaving)) A.play(false); };   // an empty stage stops the clock, so the next shape starts on the first beat
@@ -153,7 +178,8 @@
   let booting = false;
   async function boot(withCam) {
     if (booting) return; booting = true;
-    if (AR.coarse && Math.min(screen.width, screen.height) < 700 && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});   // Android turns the screen by itself, iPhones cannot const msg = $('#intro-msg'), btn = $('#go-cam'); msg.textContent = withCam ? 'Starting sound and camera' : 'Starting sound'; btn.disabled = true;
+    if (AR.coarse && Math.min(screen.width, screen.height) < 700 && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().then(() => screen.orientation.lock('landscape')).catch(() => {});   // Android turns the screen by itself, iPhones cannot
+    const msg = $('#intro-msg'), btn = $('#go-cam'); msg.textContent = withCam ? 'Starting sound and camera' : 'Starting sound'; btn.disabled = true;
     try { await A.start(); } catch (e) { console.error(e); msg.textContent = 'Sound did not start: ' + (e.message || e) + '. Open the page in an up-to-date Chrome.'; btn.disabled = false; booting = false; return; }
     if (withCam) {
       try { if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no access to the camera'); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 60 }, facingMode: 'user' } }); cam.srcObject = st; await cam.play(); AR.camOn = true; }
@@ -161,30 +187,36 @@
     }
     intro.el.hidden = true; document.body.classList.add('live'); document.body.classList.toggle('nocam', !withCam); resize(); sync(); $('#empty').hidden = false; $('#restore').hidden = !((store.get() || {}).objects || []).length; stayAwake();
     if (withCam) {
-      try { await AR.tracker.load((t) => toast(t + '…', 60000)); AR.tracker.follow(cam); $('#toast').hidden = true; }
+      try { await AR.tracker.load((t) => toast(t + '…', 60000)); AR.tracker.follow(cam); hush(); }
       catch (e) { console.error(e); toast('Hand tracking did not start: ' + (e.message || e) + '. You can use the mouse for now.', 20000); AR.hints.start(true); return; }
     }
     AR.hints.start(!withCam);
   }
+  /* A call, a timer or another tab can stop the sound. Any tap brings it back. */
+  for (const n of ['pointerup', 'touchend', 'keydown']) document.addEventListener(n, () => { if (A.ready && A.ctx.state !== 'running') A.wake(); }, true);
+  setInterval(() => { if (!A.ready || document.hidden) return; const off = A.ctx.state !== 'running'; if (off) toast('The sound is paused. Tap the screen to turn it on.', 3000); }, 1500);
   /* Hands do not touch the mouse, so the laptop would otherwise turn the screen off. */
   async function stayAwake() { try { AR.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ } }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('live')) stayAwake(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('live')) { stayAwake(); if (A.ready) A.wake(); } });
 
   /* ------------------------------------------------------------------ */
   /* Main loop                                                        */
   /* ------------------------------------------------------------------ */
-  let last = performance.now(), fps = 60, savedAt = 0;
+  let last = performance.now(), fps = 60, savedAt = 0; const bar = $('#tools');
   function frame(now) {
     now = performance.now(); const dt = clamp((now - last) / 1000, 0.001, 0.1); last = now; fps += (1 / dt - fps) * 0.05;
     if (!intro.el.hidden) intro.frame(now);
     else {
       AR.hands.frame(now, dt); S.frame(now, dt); U.frame(now, dt); AR.draw(ctx, now); AR.hints.frame(now); if (active) ui.drag(active, ptr);
-      const live = S.objects.some((o) => !o.leaving); $('#empty').hidden = live || !!S.seed; const pick = S.last && !S.last.leaving ? S.last : null; $('#corners').hidden = !AR.coarse || !pick || !pick.ready(); if (pick) for (const b of $('#corners').children) if (b.dataset.act) b.classList.toggle('now', b.dataset.act === 'n:' + pick.n); const g = S.pointers.find((p) => p.grab && p.grab.mode === 'move' && !p.grab.spawn && p.travel > 20); document.body.classList.toggle('back', !!(g && g.grab.o.x < S.SHELF * 1.7)); document.body.classList.toggle('over', !!(g && g.grab.o.x < S.SHELF));
+      const live = S.objects.some((o) => !o.leaving); $('#empty').hidden = live || !!S.seed; const pick = S.last && !S.last.leaving ? S.last : null; if (bar.hidden !== !pick) { bar.hidden = !pick; ui.dirty(); }
+      if (pick) { const name = bar.firstElementChild; if (name.textContent !== pick.info.name) { name.textContent = pick.info.name; name.style.borderColor = pick.info.color; ui.dirty(); } bar.classList.toggle('wait', !pick.ready()); for (const b of bar.children) if (b.dataset.act) b.classList.toggle('now', b.dataset.act === 'n:' + pick.n); }
+      const g = S.pointers.find((p) => p.grab && p.grab.mode === 'move' && !p.grab.spawn && p.travel > 20); document.body.classList.toggle('back', !!(g && g.grab.o.x < S.SHELF * 1.7)); document.body.classList.toggle('over', !!(g && g.grab.o.x < S.SHELF));
       const lit = S.seed && S.seed.kind || (S.pointers.find((p) => p.hot && p.hot.type === 'shelf') || { hot: {} }).hot.kind; for (const b of shelf.children) b.classList.toggle('lit', b.dataset.kindof === lit); const hotEl = S.pointers.filter((p) => p.hot && p.hot.type === 'ui').map((p) => p.hot.el); for (const [el] of rects) el.classList.toggle('hot', hotEl.includes(el));
       if (A.recording) { const s = (now - A.recStart) / 1000; $('#rec span').textContent = Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
       if (dirty && now - savedAt > 2500 && live) { savedAt = now; dirty = false; store.set(S.save()); }
-      if (toastT && now > toastT) { toastT = 0; $('#toast').hidden = true; }
-      if (document.body.classList.contains('debug')) { const T = AR.tracker, h = AR.hands.list.filter((q) => q.alive).map((q) => `pinch ${AR.fmt.n(q.gap, 2)}, fingers ${q.count}${q.fist ? ', fist' : ''}`); $('#debug').textContent = `screen ${Math.round(fps)} fps\ncamera ${cam.videoWidth || 0}×${cam.videoHeight || 0}, tracking ${Math.round(T.fps)} times/s\nper frame ${AR.fmt.n(T.ms, 1)} ms (${T.delegate || 'none'}, ${T.mode || 'none'})\nsound output ${Math.round(A.latencyMs())} ms\n${h.join('\n')}`; }
+      if (toastT && now > toastT) { hush(); undo = null; }
+      showKnobs();
+      if (document.body.classList.contains('debug')) { const T = AR.tracker, h = AR.hands.list.filter((q) => q.alive).map((q) => `pinch ${AR.fmt.n(q.gap, 2)}${q.fist ? ', fist' : ''}`); $('#debug').textContent = `screen ${Math.round(fps)} fps\ncamera ${cam.videoWidth || 0}×${cam.videoHeight || 0}, tracking ${Math.round(T.fps)} times/s\nper frame ${AR.fmt.n(T.ms, 1)} ms (${T.delegate || 'none'}, ${T.mode || 'none'})\nsound output ${Math.round(A.latencyMs())} ms\n${h.join('\n')}`; }
     }
     requestAnimationFrame(frame);
   }

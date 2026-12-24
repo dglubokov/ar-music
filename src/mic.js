@@ -2,12 +2,12 @@
   mic.js: your own sound. Listens to the microphone, waits for a sound, cuts it out and hands it to a shape.
 
   The loops go silent while it listens, otherwise the microphone would record them too.
-  Nothing has to be pressed: recording starts when a sound begins and stops when it ends (2 s at most).
+  Nothing has to be pressed: recording starts when a sound begins and stops when it ends (4 s at most).
 */
 (function () {
   'use strict';
   const AR = window.AR, A = AR.audio;
-  const HUSH = 0.40, WAIT = 8, LONGEST = 2, TAIL = 0.30;       // seconds: silence before listening, patience, longest take, pause that ends it
+  const HUSH = 0.40, WAIT = 8, LONGEST = 4, TAIL = 0.30;       // seconds: silence before listening, patience, longest take, pause that ends it
 
   /* Pitch of a steady sound such as "aaa" (autocorrelation). For a knock it returns null. */
   function pitchAt(x, from, sr) {
@@ -38,9 +38,9 @@
       this.cancel(); const c = this.cur = { o, state: 'ask', level: 0 }; o.rec = c;
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no access to the microphone');
-        c.stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+        A.session('play-and-record'); c.stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
         if (this.cur !== c) { c.stream.getTracks().forEach((t) => t.stop()); return; }
-        await A.ctx.resume(); A.mute(true); c.state = 'hush'; c.muted = true;
+        await A.wake(); A.mute(true); c.state = 'hush'; c.muted = true;
         c.src = A.ctx.createMediaStreamSource(c.stream); c.node = new AudioWorkletNode(A.ctx, 'ar-mic', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
         c.node.port.onmessage = (e) => { if (this.cur === c) this.hear(c, e.data); }; c.src.connect(c.node); c.node.connect(A.ctx.destination);
         c.keep = []; c.time = 0; c.floor = 0; c.floorN = 0; c.quiet = 0; c.len = 0;
@@ -61,11 +61,11 @@
     },
     finish(c, sr) {
       const n = c.keep.reduce((s, k) => s + k.length, 0), x = new Float32Array(n); let p = 0; for (const k of c.keep) { x.set(k, p); p += k.length; }
-      const y = polish(x, sr, c.floor); this.close(c); c.o.setSample(y, pitch(y, sr)); c.o.say(AR.fmt.n(y.length / sr, 1) + ' s recorded'); c.o.pulse = 1; AR.stage.emit('recorded', c.o);
+      const y = polish(x, sr, c.floor); this.close(c); c.o.a = 0; c.o.b = 1; c.o.setSample(y, pitch(y, sr)); c.o.say(AR.fmt.n(y.length / sr, 1) + ' s recorded'); c.o.pulse = 1; AR.stage.emit('recorded', c.o);
     },
     close(c) {
       if (c.stream) c.stream.getTracks().forEach((t) => t.stop()); if (c.src) c.src.disconnect(); if (c.node) { c.node.port.onmessage = null; c.node.port.postMessage('stop'); c.node.disconnect(); }
-      if (c.muted) A.mute(false); if (c.o.rec === c) c.o.rec = null; if (this.cur === c) this.cur = null;
+      A.session('playback'); A.wake(); if (c.muted) A.mute(false); if (c.o.rec === c) c.o.rec = null; if (this.cur === c) this.cur = null;
     },
     fail(text) { const c = this.cur; if (!c) return; this.close(c); AR.report(text); if (!c.o.sample) AR.stage.remove(c.o); },
     cancel(o) { if (this.cur && (!o || this.cur.o === o)) { const c = this.cur; this.close(c); if (!o && !c.o.sample) AR.stage.remove(c.o); } },
